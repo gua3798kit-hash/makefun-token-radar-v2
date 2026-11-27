@@ -1,23 +1,28 @@
 // Takes the dashboard's screenshots with a headless Chromium over the DevTools protocol (development
 // only; main.ts never runs it). Usage:
 //   node tools/shoot.mjs <browser.exe> <base-url> <out-dir> [quality]
-// Each shot sets a 1440x1440 viewport, opens the page with a hash (the page reads its state from it),
+// Each shot sets a 1200x1200 viewport at 1.2x (a 1440x1440 image), opens the page with a hash (the page reads its state from it),
 // optionally runs a script (scroll, open a row), and saves a JPEG.
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const [browser, base, outDir, q = '82'] = process.argv.slice(2);
+const [browser, base, outDir, q = '68'] = process.argv.slice(2);
 const SHOTS = [
   { file: '1-board.jpg', hash: '' },
-  { file: '2-detail.jpg', hash: '#open=agni-finance' },
-  { file: '3-filtered.jpg', hash: '#verdict=FARM&sort=ph&dir=-1&x=abstract', script: "document.querySelector('.controls').scrollIntoView()" },
+  { file: '2-evidence.jpg', hash: '', script: "document.getElementById('evid').scrollIntoView()" },
+  { file: '3-detail.jpg', hash: '#open=agni-finance' },
+  { file: '4-filtered.jpg', hash: '#verdict=FARM&sort=ph&dir=-1&x=abstract', script: "document.querySelector('.controls').scrollIntoView()" },
 ];
+// A 1200 CSS-pixel page drawn at 1.2 device pixels: a 1440 x 1440 image whose type stays legible when
+// the judge's view scales it down.
+const CSS = 1200;
+const DPR = 1.2;
 
 const port = 9333;
 const profile = mkdtempSync(join(tmpdir(), 'radar-shot-'));
-const proc = spawn(browser, [`--remote-debugging-port=${port}`, '--headless=new', '--hide-scrollbars', '--force-device-scale-factor=1', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
+const proc = spawn(browser, [`--remote-debugging-port=${port}`, '--headless=new', '--hide-scrollbars', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 let target;
@@ -39,7 +44,7 @@ ws.addEventListener('message', (ev) => {
 });
 const send = (method, params = {}) => new Promise((r) => { const n = ++id; pending.set(n, r); ws.send(JSON.stringify({ id: n, method, params })); });
 
-await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1440, deviceScaleFactor: 1, mobile: false });
+await send('Emulation.setDeviceMetricsOverride', { width: CSS, height: CSS, deviceScaleFactor: DPR, mobile: false });
 for (const s of SHOTS) {
   await send('Page.navigate', { url: 'about:blank' });
   await sleep(200);

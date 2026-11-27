@@ -28,6 +28,9 @@ by implied value = value if a token launches × token odds, and gives every one 
   opens any plan inline and the detail view shows the same plan priced on every chain row.
 - **Ledger and self-checks**: every snapshot protocol lands in exactly one group, and the page re-scores
   every row, re-writes every farm step and refits the value model in the browser to check them.
+- **Page**: every panel names the function in `dashboard/app.js` that draws it, and the file opens with
+  a map from panel to function. Four screenshots (board, evidence, a detail, a filtered board with a plan
+  open) are taken by `tools/shoot.mjs` at 1200 CSS pixels and 1.2x, so the type stays legible when scaled.
 
 No protocol name is special-cased; everything follows from the snapshot. Node 22, standard library only,
 no network; two runs write the same bytes.
