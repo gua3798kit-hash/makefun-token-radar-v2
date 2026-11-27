@@ -11,8 +11,8 @@ import { join } from 'node:path';
 const [browser, base, outDir, q = '82'] = process.argv.slice(2);
 const SHOTS = [
   { file: '1-board.jpg', hash: '' },
-  { file: '2-detail.jpg', hash: '#open=katana-pre-launch' },
-  { file: '3-filtered.jpg', hash: '#verdict=FARM&sort=ph&dir=-1', script: "document.querySelector('.controls').scrollIntoView()" },
+  { file: '2-detail.jpg', hash: '#open=agni-finance' },
+  { file: '3-filtered.jpg', hash: '#verdict=FARM&sort=ph&dir=-1&x=abstract', script: "document.querySelector('.controls').scrollIntoView()" },
 ];
 
 const port = 9333;

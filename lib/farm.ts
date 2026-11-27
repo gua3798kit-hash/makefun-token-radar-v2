@@ -54,12 +54,30 @@ export function positionFor(sector: Sector, category: string | null, name: strin
   return { verb: `Deposit USDC into ${name}'s main product`, asset: 'USDC', checkin: 'make one qualifying action in the app (a deposit top-up or a claim)', spread_pct: 0.2, drawdown_pct: 10, yields: false, checkin_fee_pct: 0, active: true };
 }
 
-/** Gas per transaction on a chain, in dollars: a stated table, not a quote. */
-export function gasFor(chain: string): number {
-  if (chain === 'Ethereum') return 1.5;
-  if (chain === 'Bitcoin') return 2;
-  if (chain === 'Solana' || chain === 'Sui' || chain === 'Aptos' || chain === 'TON' || chain === 'Stellar') return 0.01;
-  return 0.1;
+/**
+ * What a transaction and an exchange withdrawal cost on each chain, in dollars: a stated table of
+ * typical fees around the snapshot's day, not a live quote. A chain the table does not name is
+ * charged the 'other' row and says so.
+ */
+export interface ChainCost {
+  kind: string; // the table row it prices from
+  gas: number; // one transaction (an approve, a deposit, a claim)
+  withdraw: number; // an exchange's withdrawal fee for USDC to this chain
+  basis: string;
+}
+export const CHAIN_KINDS: Record<string, { gas: number; withdraw: number; basis: string; chains: string[] }> = {
+  ethereum: { gas: 1.5, withdraw: 4, basis: 'L1; about 150k gas a step', chains: ['Ethereum'] },
+  bitcoin: { gas: 2, withdraw: 2, basis: 'L1; one typical transaction', chains: ['Bitcoin'] },
+  tron: { gas: 1, withdraw: 1, basis: 'energy for a token transfer', chains: ['Tron'] },
+  rollup: { gas: 0.03, withdraw: 0.5, basis: 'Ethereum rollup; blob-priced', chains: ['Base', 'Arbitrum', 'OP Mainnet', 'Optimism', 'zkSync Era', 'Starknet', 'Linea', 'Scroll', 'Ink', 'Mantle', 'Morph', 'World Chain', 'Unichain', 'Blast', 'Manta', 'X Layer', 'Plume Mainnet', 'Robinhood Chain', 'Taiko', 'Soneium', 'Mode', 'Zircuit', 'Abstract', 'Lisk', 'Fraxtal', 'Reya Network', 'RISE', 'Katana'] },
+  fastl1: { gas: 0.05, withdraw: 0.5, basis: 'fast EVM chain or sidechain', chains: ['Binance', 'BSC', 'Polygon', 'Avalanche', 'Monad', 'Hyperliquid L1', 'Berachain', 'Plasma', 'Sonic', 'Kava', 'Ronin', 'Flare', 'Klaytn', 'Kaia', 'Chiliz', 'Stable', 'Arc', 'Tempo', 'Gnosis', 'Celo', 'Core', 'Sei', 'Mezo', 'RSK', 'BSquared', 'Bifrost Network', 'WEMIX', 'Pharos', 'Fluent', 'BOT Chain', 'Cronos', 'Metis', 'Rootstock'] },
+  subcent: { gas: 0.01, withdraw: 0.2, basis: 'sub-cent fees', chains: ['Solana', 'Sui', 'Aptos', 'TON', 'Stellar', 'Algorand', 'Ripple', 'Near', 'Injective', 'Cardano', 'Hedera', 'Canton', 'Stacks', 'Provenance', 'Noble', 'XION', 'Proton', 'Qubic', 'Bittensor', 'Strato', 'Anubis'] },
+  other: { gas: 0.1, withdraw: 1, basis: 'not in the table: assumed', chains: [] },
+};
+export function chainCost(chain: string): ChainCost {
+  for (const [kind, k] of Object.entries(CHAIN_KINDS)) if (k.chains.includes(chain)) return { kind, gas: k.gas, withdraw: k.withdraw, basis: k.basis };
+  const o = CHAIN_KINDS.other!;
+  return { kind: 'other', gas: o.gas, withdraw: o.withdraw, basis: o.basis };
 }
 
 /** Yearly chance of losing the position to an exploit, by how long the protocol has run. */
@@ -91,7 +109,8 @@ export interface FarmInput {
   tvl: number;
   odds: number;
   value: number;
-  gas: number;
+  gas: number; // one transaction on its chain
+  withdraw: number; // the exchange withdrawal to its chain
   age: number | null;
   pos: Position;
 }
@@ -101,7 +120,7 @@ export function economics(r: FarmInput, capital: number, days: number, maxDrawdo
   const a = ASSUME;
   const checkins = Math.floor(days / a.checkin_days);
   const txs = 3 + (r.pos.active ? checkins : 0) + 2; // fund + approve + deposit, active check-ins, withdraw + claim
-  const gas = txs * r.gas + 1; // and a $1 exchange withdrawal fee
+  const gas = txs * r.gas + r.withdraw; // and one exchange withdrawal to its chain
   const spread = (capital * r.pos.spread_pct) / 100;
   const checkinFees = r.pos.active ? (capital * r.pos.checkin_fee_pct * checkins) / 100 : 0;
   const idle = r.pos.yields ? 0 : (capital * a.idle_yield_pct * days) / 36500;
@@ -153,7 +172,7 @@ export function planSteps(slug: string, name: string, chain: string, r: FarmInpu
   return [
     { tag: 'SETUP', when: 'Day 0', action: `Make a fresh wallet for ${chain} that holds only this farm; keep its seed offline.`, cost: '$0', time: '10 min' },
     { tag: 'VERIFY', when: 'Day 0', action: `Reach ${name} from its DefiLlama page (defillama.com/protocol/${slug}) and match the app's address and contracts against its docs; never follow a link sent to you.`, cost: '$0', time: '5 min' },
-    { tag: 'FUND', when: 'Day 0', action: `Withdraw ${usd(e.capital)} of ${asset} plus a little gas to the wallet on ${chain}, straight from an exchange.`, cost: `${usd(1 + g)} (withdrawal fee and one transaction)`, time: '20 min' },
+    { tag: 'FUND', when: 'Day 0', action: `Withdraw ${usd(e.capital)} of ${asset} plus a little gas to the wallet on ${chain}, straight from an exchange.`, cost: `${usd(r.withdraw + g)} (${usd(r.withdraw)} withdrawal to ${chain} and one ${usd(g)} transaction)`, time: '20 min' },
     { tag: 'CORE', when: 'Day 0', action: `${p.verb}: ${usd(e.capital)}, in one deposit (${((100 * e.capital) / r.tvl).toFixed(4)}% of its ${money(r.tvl)} TVL).`, cost: `${usd(2 * g)} gas and ${usd(e.spread / 2)} entry spread`, time: '15 min' },
     { tag: 'POINTS', when: 'Day 0', action: `Open ${name}'s own points or rewards page, link the wallet if it asks, and note the starting balance.`, cost: '$0', time: '10 min' },
     {

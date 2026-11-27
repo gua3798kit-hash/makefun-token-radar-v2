@@ -8,7 +8,8 @@
 //
 // Each candidate term is tested out of sample twice: leave-one-out (refit without the subject, predict
 // it) and walk-forward (refit on the protocols DefiLlama listed earlier, predict the next ones). A
-// term joins only when it lowers the error in both; every other term is reported as tested, not kept.
+// term joins only when it lowers the error in both, and stays only while dropping it would raise both;
+// every other term is reported as tested, not kept.
 
 import { dot, lad, logistic, mean, median, prob, quantile, round, type Mat, type Vec } from './stats.ts';
 import { recordsToken, isExchange, SECTORS, type Family, type Protocol, type Subject, Universe } from './universe.ts';
@@ -50,10 +51,10 @@ const TERMS: Record<string, Term> = {
   brand: { id: 'brand', label: 'Brand products (log)', why: 'protocols sharing its name stem', cols: (s) => [Math.log(s.brand)] },
   catshare: { id: 'catshare', label: 'Share of category TVL (log)', why: 'its TVL over its whole category', cols: (s, u) => [Math.log(s.tvl / (u.catTotal.get(s.category ?? '(none)') ?? s.tvl))] },
   young: { id: 'young', label: 'Listed under a year', why: 'a newer listing, under 365 days', cols: (s) => [s.age !== null && s.age < 365 ? 1 : 0] },
-  brandtoken: { id: 'brandtoken', label: 'Brand token recorded', why: 'a same-stem protocol records a token', cols: (s, u) => [u.brandToken(s)] },
+  brandtoken: { id: 'brandtoken', label: 'Same-name protocol records a token', why: 'another protocol sharing its first name word records a token', cols: (s, u) => [u.brandToken(s)] },
 };
 
-export const VALUE_CANDIDATES = ['tvl', 'growth', 'relgrowth', 'age', 'unlisted', 'young', 'chains', 'sector', 'catrank', 'catshare', 'tvl2', 'brand'];
+export const VALUE_CANDIDATES = ['tvl', 'growth', 'relgrowth', 'age', 'unlisted', 'young', 'chains', 'sector', 'catrank', 'catshare', 'tvl2'];
 export const ODDS_CANDIDATES = ['age', 'unlisted', 'tvl', 'growth', 'chains', 'sector', 'brandtoken', 'brand'];
 
 export function termInfo(id: string): { id: string; label: string; why: string } {
@@ -217,7 +218,7 @@ export interface TermRow {
 
 interface Selection<S> {
   terms: string[];
-  path: { add: string | null; score: S }[]; // the intercept alone, then each term as it was added
+  path: { add: string | null; drop?: string; score: S }[]; // the intercept alone, then each term as it was added or dropped
   table: TermRow[];
   score: S;
   oos: OutOfSample;
@@ -231,7 +232,8 @@ interface Selection<S> {
 function select<S>(candidates: string[], evaluate: (terms: string[]) => { oos: OutOfSample; score: S }, loo: (s: S) => number, wf: (s: S) => number): Selection<S> {
   let terms: string[] = [];
   let cur = evaluate(terms);
-  const path: { add: string | null; score: S }[] = [{ add: null, score: cur.score }];
+  const path: { add: string | null; drop?: string; score: S }[] = [{ add: null, score: cur.score }];
+  const dropped = new Set<string>(); // a term dropped on the way back is not tried again
   const cache = new Map<string, { oos: OutOfSample; score: S }>();
   const ev = (t: string[]) => {
     const k = [...t].sort().join('+');
@@ -241,7 +243,7 @@ function select<S>(candidates: string[], evaluate: (terms: string[]) => { oos: O
   for (;;) {
     let best: { t: string; r: { oos: OutOfSample; score: S } } | null = null;
     for (const t of candidates) {
-      if (terms.includes(t)) continue;
+      if (terms.includes(t) || dropped.has(t)) continue;
       const r = ev([...terms, t]);
       if (loo(r.score) < loo(cur.score) * 0.999 && wf(r.score) < wf(cur.score) * 0.999) {
         if (best === null || loo(r.score) < loo(best.r.score)) best = { t, r };
@@ -251,6 +253,22 @@ function select<S>(candidates: string[], evaluate: (terms: string[]) => { oos: O
     terms = [...terms, best.t];
     cur = best.r;
     path.push({ add: best.t, score: cur.score });
+    // Then the same test backwards: a kept term must still lower both errors against the model
+    // without it. One that no longer does is dropped (the one whose removal leaves the lowest
+    // leave-one-out error first), and the search goes on from there.
+    for (;;) {
+      let drop: { t: string; r: { oos: OutOfSample; score: S } } | null = null;
+      for (const t of terms) {
+        const r = ev(terms.filter((x) => x !== t));
+        const earns = loo(cur.score) < loo(r.score) * 0.999 && wf(cur.score) < wf(r.score) * 0.999;
+        if (!earns && (drop === null || loo(r.score) < loo(drop.r.score))) drop = { t, r };
+      }
+      if (drop === null) break;
+      terms = terms.filter((x) => x !== drop!.t);
+      cur = drop.r;
+      dropped.add(drop.t);
+      path.push({ add: null, drop: drop.t, score: cur.score });
+    }
   }
   const table: TermRow[] = candidates.map((id) => {
     const kept = terms.includes(id);
@@ -261,7 +279,9 @@ function select<S>(candidates: string[], evaluate: (terms: string[]) => { oos: O
     const fw = wf(cur.score);
     const verdict = kept
       ? 'kept: dropping it raises both errors'
-      : lo < fl && w >= fw
+      : dropped.has(id)
+        ? 'added, then dropped: the model did better without it in one test'
+        : lo < fl && w >= fw
         ? 'tested, not kept: helps leave-one-out, hurts walk-forward'
         : lo >= fl && w < fw
           ? 'tested, not kept: helps walk-forward, hurts leave-one-out'
@@ -275,7 +295,7 @@ function select<S>(candidates: string[], evaluate: (terms: string[]) => { oos: O
 
 export interface Models {
   ctx: Ctx;
-  boot?: { n: number; se_value: Vec; se_odds: Vec };
+  boot?: { n: number; se_value: Vec; se_odds: Vec; sign_value: Vec; sign_odds: Vec };
   value: {
     terms: string[];
     weights: Vec;
@@ -318,7 +338,7 @@ export function fitModels(u: Universe): Models {
     const oos = crossPredict(vSamples, X, valueFit, linear, 0.4, 1);
     return { oos, score: valueScore(vSamples, oos) };
   };
-  const vSel = select(VALUE_CANDIDATES, vEval, (s) => s.loo_mean, (s) => s.wf_mean);
+  const vSel = select(VALUE_CANDIDATES, vEval, (s) => s.loo_median, (s) => s.wf_median); // the typical miss, as the page shows it
   const vX = vSamples.map((s) => design(vSel.terms, s.subject, ctx));
   const vW = valueFit(vX, vSamples.map((s) => s.y));
 

@@ -9,16 +9,23 @@ snapshot (758 protocols), ranks the 214 that record no token (the 40-slug watchl
 by implied value = value if a token launches × token odds, and gives every one a costed farm plan.
 
 - **Value model**: a median (LAD) regression of ln market cap on token families (every non-exchange token
-  with a price, TVL summed over the family). Twelve candidate terms; forward selection keeps a term only if
-  it lowers the held-out miss in both leave-one-out and walk-forward tests. Also scored 5-fold and
-  older-to-newer, against a flat cap/TVL baseline, with 200 seeded bootstrap refits for standard errors
-  and per-row rank ranges.
+  with a price, TVL summed over the family). Eleven candidate terms, all read from the snapshot's own
+  figures. Forward selection adds a term only if it lowers the typical held-out miss in both leave-one-out
+  and walk-forward tests; a backward check then drops any kept term the model does better without in
+  either test. On this snapshot that leaves the size curve alone (ln TVL): a miss of x3.49 left out and
+  x2.65 walk-forward, against x4.88 and x4.59 for one flat cap/TVL multiple. Also scored 5-fold and
+  older-to-newer, with 200 seeded bootstrap refits for standard errors, a same-sign share for every kept
+  weight, and per-row rank ranges.
 - **Token odds**: a logistic model of whether a protocol's record carries a token (the peers' record),
-  selected the same way and scored by Brier against the base rate.
+  selected the same way and scored by Brier against the base rate. Time listed and 7-day growth enter
+  here, so all three figures the brief names (TVL, growth, time with no token) are tested in both models
+  and the cover says where each one landed.
 - **Ranges**: conformal, from the value model's own leave-one-out misses; coverage is measured.
 - **Farm plans**: eleven tagged steps per protocol (setup, verify, fund, deposit, points, cadence, exit
   rule, exit, claim, records, the bill), each with its cost and time, priced at the least capital on a
-  ladder that clears FARM (net ≥ $25 and ≥ $30 an hour), else MARGINAL or SKIP.
+  ladder that clears FARM (net >= $25 and >= $30 an hour), else MARGINAL or SKIP. Transactions and the
+  exchange withdrawal are priced from a stated per-chain table (`lib/farm.ts`, `CHAIN_KINDS`); the board
+  opens any plan inline and the detail view shows the same plan priced on every chain row.
 - **Ledger and self-checks**: every snapshot protocol lands in exactly one group, and the page re-scores
   every row, re-writes every farm step and refits the value model in the browser to check them.
 

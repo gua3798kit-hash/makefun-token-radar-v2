@@ -1,13 +1,13 @@
 // The board: every protocol in the ledger's ranked group, scored by both models, given a farm plan,
 // ranked by implied value. Plus the dashboard's data: the model card, the ledger and the self-checks.
 
-import { ASSUME, gasFor, planFor, planSteps, positionFor, stepString, type Economics, type FarmInput, type StepRow } from './farm.ts';
+import { ASSUME, CHAIN_KINDS, chainCost, planFor, planSteps, positionFor, stepString, type Economics, type FarmInput, type StepRow } from './farm.ts';
 import { bootstrap, columnNames, fitModels, score, termInfo, type Models } from './models.ts';
 import { dot, quantile } from './stats.ts';
 import { round } from './stats.ts';
 import { cmp, type Protocol, Universe } from './universe.ts';
 
-export const MODEL_VERSION = 'lantern-v2.1';
+export const MODEL_VERSION = 'lantern-v2.2';
 
 export interface BoardRow {
   rank: number;
@@ -80,7 +80,9 @@ export function buildBoard(u: Universe): { board: BoardRow[]; models: Models; sc
     order.forEach(([, i], k) => ranks[i]!.push(k + 1));
   }
   scored.forEach((s, i) => (s.range = [Math.round(quantile(ranks[i]!, 0.05)), Math.round(quantile(ranks[i]!, 0.95))]));
-  models.boot = { n: BOOT, se_value: boot.se_value, se_odds: boot.se_odds };
+  // How often each fitted weight keeps its sign across the refits: a kept term should not flip.
+  const holds = (reps: number[][], w: number[]) => w.map((wj, j) => reps.filter((r) => Math.sign(r[j]!) === Math.sign(wj)).length / reps.length);
+  models.boot = { n: BOOT, se_value: boot.se_value, se_odds: boot.se_odds, sign_value: holds(boot.value, models.value.weights), sign_odds: holds(boot.odds, models.odds.weights) };
 
   // Nearest traded comparables: the token families closest in the value model's own terms.
   const famX = models.value.samples.map((f) => score(models, f.subject).xv);
@@ -110,7 +112,8 @@ export function buildBoard(u: Universe): { board: BoardRow[]; models: Models; sc
     const value = Math.exp(s.lnValue);
     const subj = u.subject(p);
     const chain = p.chains[0] ?? 'Ethereum';
-    const input: FarmInput = { tvl: subj.tvl, odds: s.odds, value, gas: gasFor(chain), age: subj.age, pos: positionFor(subj.sector, p.category, p.name) };
+    const cc = chainCost(chain);
+    const input: FarmInput = { tvl: subj.tvl, odds: s.odds, value, gas: cc.gas, withdraw: cc.withdraw, age: subj.age, pos: positionFor(subj.sector, p.category, p.name) };
     const { viable, e } = planFor(input, ASSUME.horizon_days, ASSUME.max_drawdown_pct, ASSUME.budget_usd);
     const table = planSteps(p.slug, p.name, chain, input, e, viable);
     const brand = u.ledger.brandToken.get(p.slug) ?? null;
@@ -221,6 +224,12 @@ export function radarData(u: Universe, board: BoardRow[], models: Models, scored
     },
     odds: { terms: od.terms, cols: columnNames(od.terms), weights: od.weights, score: od.selection.score, table: od.selection.table, path: od.selection.path, calibration: od.calibration, peers: od.peers, n: od.samples.length, rate: od.samples.filter((s) => s.y === 1).length / od.samples.length },
     live,
+    // the chain cost table, with the board rows each row prices
+    chains: Object.entries(CHAIN_KINDS).map(([kind, k]) => {
+      const on = board.filter((r) => chainCost(r.chains[0] ?? 'Ethereum').kind === kind);
+      const names = [...new Set(on.map((r) => r.chains[0] ?? 'Ethereum'))].sort((a, b) => on.filter((r) => r.chains[0] === b).length - on.filter((r) => r.chains[0] === a).length || (a < b ? -1 : 1));
+      return { kind, gas: k.gas, withdraw: k.withdraw, basis: k.basis, rows: on.length, names: names.slice(0, 4), more: Math.max(0, names.length - 4) };
+    }),
     wrappers: u.snap.protocols.filter((p) => u.ledger.group.get(p.slug) === 'wrapper').sort((a, b) => b.tvl_usd - a.tvl_usd).slice(0, 12).map((p) => [p.name, p.category, p.tvl_usd]),
     watchlist: u.snap.watchlist,
     rows: board.map((r) => {
@@ -242,7 +251,9 @@ export function radarData(u: Universe, board: BoardRow[], models: Models, scored
         xv: s.xv,
         xo: s.xo,
         pos,
-        gas: gasFor(r.chains[0] ?? 'Ethereum'),
+        gas: chainCost(r.chains[0] ?? 'Ethereum').gas,
+        wd: chainCost(r.chains[0] ?? 'Ethereum').withdraw,
+        ck: chainCost(r.chains[0] ?? 'Ethereum').kind,
         rr: [r.rank_range.p5, r.rank_range.p95],
         h: fnv(r.farm_steps.join('\n')),
         cp: s.comps,
