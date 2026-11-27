@@ -11,9 +11,9 @@ import { join } from 'node:path';
 const [browser, base, outDir, q = '68'] = process.argv.slice(2);
 const SHOTS = [
   { file: '1-board.jpg', hash: '' },
-  { file: '2-evidence.jpg', hash: '', script: "document.getElementById('evid').scrollIntoView()" },
-  { file: '3-detail.jpg', hash: '#open=agni-finance' },
-  { file: '4-filtered.jpg', hash: '#verdict=FARM&sort=ph&dir=-1&x=abstract', script: "document.querySelector('.controls').scrollIntoView()" },
+  { file: '2-detail.jpg', hash: '#open=agni-finance' },
+  { file: '3-filtered.jpg', hash: '#verdict=FARM&sort=ph&dir=-1&x=set-protocol', script: "document.querySelector('.controls').scrollIntoView()" },
+  { file: '4-evidence.jpg', hash: '', script: "document.getElementById('evid').scrollIntoView(); window.scrollBy(0, -70)" },
 ];
 // A 1200 CSS-pixel page drawn at 1.2 device pixels: a 1440 x 1440 image whose type stays legible when
 // the judge's view scales it down.

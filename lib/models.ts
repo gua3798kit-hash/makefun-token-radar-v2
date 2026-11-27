@@ -55,7 +55,7 @@ const TERMS: Record<string, Term> = {
 };
 
 export const VALUE_CANDIDATES = ['tvl', 'growth', 'relgrowth', 'age', 'unlisted', 'young', 'chains', 'sector', 'catrank', 'catshare', 'tvl2'];
-export const ODDS_CANDIDATES = ['age', 'unlisted', 'tvl', 'growth', 'chains', 'sector', 'brandtoken', 'brand'];
+export const ODDS_CANDIDATES = ['age', 'unlisted', 'tvl', 'growth', 'chains', 'sector'];
 
 export function termInfo(id: string): { id: string; label: string; why: string } {
   const t = TERMS[id]!;

@@ -7,7 +7,7 @@ import { dot, quantile } from './stats.ts';
 import { round } from './stats.ts';
 import { cmp, type Protocol, Universe } from './universe.ts';
 
-export const MODEL_VERSION = 'lantern-v2.3';
+export const MODEL_VERSION = 'lantern-v2.4';
 
 export interface BoardRow {
   rank: number;

@@ -59,7 +59,9 @@ export const recordsToken = (p: Protocol): boolean => p.gecko_id !== null || p.s
 export const isExchange = (p: Protocol): boolean => p.category === 'CEX' || EXCHANGE_NAME.test(p.name);
 /** The watchlist's own product rule: a wrapped, staked or bridged product of another asset. */
 export const WRAPPER_CATEGORIES = new Set(['Bridge', 'Canonical Bridge', 'Liquid Staking', 'Liquid Restaking', 'Restaked BTC']);
-export const isWrapper = (p: Protocol): boolean => (p.category !== null && WRAPPER_CATEGORIES.has(p.category)) || /(wrapped|staked|staking)/i.test(p.name);
+/** A name ending in a version marker (a space, then V2, v3, 2.0 and the like): one release of a wider protocol. */
+export const VERSIONED = /\s(v\d+(\.\d+)?|\d+\.\d+)$/i;
+export const isWrapper = (p: Protocol): boolean => (p.category !== null && WRAPPER_CATEGORIES.has(p.category)) || /\b(wrapped|staked|staking)\b/i.test(p.name) || VERSIONED.test(p.name);
 
 /** A brand stem: the name's first word, lower-cased letters and digits (three or more of them). */
 export function stemOf(name: string): string | null {
@@ -89,8 +91,10 @@ export interface Subject {
   listedOrder: number;
 }
 
-/** The five disjoint groups of the protocol ledger: their counts add up to the snapshot's count. */
-export type Group = 'ranked' | 'trades' | 'unpriced' | 'exchange' | 'wrapper';
+/** The six disjoint groups of the protocol ledger: their counts add up to the snapshot's count. 'brand'
+ *  records no token, but another protocol sharing its first name word records one that trades: a
+ *  launch there is likely that token, not a new one, so it is set aside unless the watchlist names it. */
+export type Group = 'ranked' | 'trades' | 'unpriced' | 'exchange' | 'wrapper' | 'brand';
 
 export interface Ledger {
   group: Map<string, Group>;
@@ -143,20 +147,21 @@ export class Universe {
 
   private buildLedger(): Ledger {
     const group = new Map<string, Group>();
-    const counts: Record<Group, number> = { ranked: 0, trades: 0, unpriced: 0, exchange: 0, wrapper: 0 };
+    const counts: Record<Group, number> = { ranked: 0, trades: 0, unpriced: 0, exchange: 0, wrapper: 0, brand: 0 };
+    const watch = new Set(this.snap.watchlist);
     const brandToken = new Map<string, string>();
     for (const p of this.snap.protocols) {
       let g: Group;
       if (recordsToken(p)) g = (p.mcap_usd ?? 0) > 0 ? 'trades' : 'unpriced';
       else if (isExchange(p)) g = 'exchange';
       else if (isWrapper(p)) g = 'wrapper';
-      else g = 'ranked';
-      group.set(p.slug, g);
-      counts[g]++;
-      if (g === 'ranked') {
+      else {
         const sib = this.siblings(p).find((q) => recordsToken(q) && !isExchange(q));
         if (sib !== undefined) brandToken.set(p.slug, sib.symbol ?? sib.gecko_id ?? sib.name);
+        g = sib !== undefined && !watch.has(p.slug) ? 'brand' : 'ranked';
       }
+      group.set(p.slug, g);
+      counts[g]++;
     }
     return { group, counts, brandToken };
   }

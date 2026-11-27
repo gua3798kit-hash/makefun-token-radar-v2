@@ -1,4 +1,4 @@
-// Lantern Radar v2 · the page in the order its screenshots show it. Each panel names the function that
+// Lantern Radar v2 · the page, panel by panel, top to bottom. Each panel names the function that
 // draws it, and every figure is recomputed here from data.js (main.ts writes it beside board.json):
 //   cover     kpis(); impliedOf(): implied value = value if a token launches × token odds; figures(): where
 //             TVL, 7-day growth and time with no token enter; selfChecks(): rows re-scored, farm steps
@@ -23,7 +23,7 @@
   function mins(h) { return h >= 1 ? h.toFixed(h % 1 === 0 ? 0 : 1) + ' h' : Math.round(h * 60) + ' min'; }
   function money(n) { const v = Math.abs(n); return v >= 1e9 ? '$' + (v / 1e9).toFixed(2) + 'B' : v >= 1e6 ? '$' + (v / 1e6).toFixed(1) + 'M' : v >= 1e4 ? '$' + Math.round(v / 1e3) + 'K' : usd(n); }
   const pct = (n, d) => (n == null ? 'n/a' : (n > 0 ? '+' : '') + n.toFixed(d == null ? 1 : d) + '%');
-  const age = (d) => (d == null ? 'no date' : d >= 365 ? (d / 365).toFixed(1) + ' yr' : d + ' d');
+  const age = (d) => (d == null ? 'undated' : d >= 365 ? (d / 365).toFixed(1) + ' yr' : d + ' d');
   const x2 = (v) => '×' + v.toFixed(2);
   const P = (v) => Math.round(v * 100) + '%';
 
@@ -135,7 +135,7 @@
       if (f[0] === p.verdict && Math.abs(f[1] - p.net) < 0.006 && Math.abs(f[2] - p.ph) < 0.006 && f[3] === r.viable && f[4] === p.capital) farm++;
       if (fnv(planSteps(r, p, r.viable).map(stepString).join('\n')) === r.h) steps++;
     });
-    const n = rows.length, watch = D.watchlist.filter((s) => seen[s]).length, groups = L.ranked + L.trades + L.unpriced + L.wrapper + L.exchange;
+    const n = rows.length, watch = D.watchlist.filter((s) => seen[s]).length, groups = L.ranked + L.trades + L.unpriced + L.brand + L.wrapper + L.exchange;
     return [
       [iv === n, 'this table = board.json: ' + iv + ' of ' + n + ' rows recomputed here'],
       [ranks && mono, 'ranks 1–' + n + ' in order, values never rise'],
@@ -189,8 +189,8 @@
   function cover() {
     $('meta').innerHTML = 'DefiLlama snapshot <b>' + esc(D.as_of) + '</b> · ' + D.protocols + ' protocols · model <b>' + esc(D.version) + '</b> · refitted in this browser, no network';
     $('formula').innerHTML = '<p>' + fn('impliedOf') + ' <b>Implied value</b> = value if a token launches (a median regression of ln market cap on ' + V.terms.map((t) => esc(lab(t))).join(', ') + ', fitted on ' + V.n + ' token families) × <b>token odds</b> (the peers’ record, ' + O.n + ' protocols: ' + O.terms.map((t) => esc(lab(t))).join(', ') + '). Every term was tested held-out; no protocol is named in the code.</p><div class="figs">' + figures() + '</div>';
-    const seg = [['Ranked · watchlist', L.watch_on_board, 'var(--sky)'], ['Ranked · early', L.ranked - L.watch_on_board, 'var(--violet)'], ['Token trades · priced comp', L.trades, 'var(--amber)'], ['Token recorded, no price', L.unpriced, '#8a7440'], ['Out · wrapped, staked, bridged', L.wrapper, '#46536f'], ['Out · exchange', L.exchange, '#2c3854']];
-    $('ledger').innerHTML = '<div class="lhead"><h2>Protocol accounting ' + fn('selfChecks') + '</h2><span>all ' + D.protocols + ' snapshot protocols in exactly one group: ' + L.ranked + ' ranked as pre-token, ' + (L.trades + L.unpriced) + ' already record a token, ' + (L.wrapper + L.exchange) + ' left out by the watchlist’s own rules</span></div>' +
+    const seg = [['Ranked · watchlist', L.watch_on_board, 'var(--sky)'], ['Ranked · early', L.ranked - L.watch_on_board, 'var(--violet)'], ['Token trades · priced comp', L.trades, 'var(--amber)'], ['Token recorded, no price', L.unpriced, '#8a7440'], ['Out · its brand’s token trades', L.brand, '#7a5c8f'], ['Out · versioned, wrapped, staked, bridged', L.wrapper, '#46536f'], ['Out · exchange', L.exchange, '#2c3854']];
+    $('ledger').innerHTML = '<div class="lhead"><h2>Protocol accounting ' + fn('selfChecks') + '</h2><span>all ' + D.protocols + ' snapshot protocols in exactly one group: ' + L.ranked + ' ranked as pre-token, ' + (L.trades + L.unpriced) + ' already record a token, ' + L.brand + ' share a name with a token that trades, ' + (L.wrapper + L.exchange) + ' left out by the watchlist’s own rules</span></div>' +
       '<div class="bar">' + seg.map((s) => '<i style="width:' + (100 * s[1]) / D.protocols + '%;background:' + s[2] + '"></i>').join('') + '</div>' +
       '<div class="legend">' + seg.map((s) => '<span style="--c:' + s[2] + '">' + s[0] + ' <b>' + s[1] + '</b></span>').join('') + '</div>' +
       '<div class="chips">' + checks.map((c) => '<span class="chip' + (c[0] ? '' : ' bad') + '">' + (c[0] ? '✓ ' : '✗ ') + c[1] + '</span>').join('') + '</div>';
@@ -226,7 +226,7 @@
     const c = counts();
     $('controls').innerHTML =
       seg('verdict', [['all', 'All<b>' + rows.length + '</b>'], ['FARM', 'Farm<b>' + c.FARM + '</b>'], ['MARGINAL', 'Marginal<b>' + c.MARGINAL + '</b>'], ['SKIP', 'Skip<b>' + c.SKIP + '</b>']]) +
-      seg('group', [['all', 'All tiers'], ['watchlist', 'Watchlist'], ['early', 'Early'], ['brand', 'Brand token']]) +
+      seg('group', [['all', 'All tiers'], ['watchlist', 'Watchlist'], ['early', 'Early']]) +
       '<input type="search" id="q" placeholder="Search name or slug" value="' + esc(st.q) + '">' +
       '<select id="cat"><option value="all">All categories</option>' + uniq(rows.map((r) => r.c)).map((x) => '<option' + (x === st.cat ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' +
       '<select id="chain"><option value="all">All chains</option>' + uniq(rows.map((r) => r.ch[0])).map((x) => '<option' + (x === st.chain ? ' selected' : '') + '>' + esc(x) + '</option>').join('') + '</select>' +
@@ -251,7 +251,7 @@
   const VO = { FARM: 0, MARGINAL: 1, SKIP: 2 };
   const key = (r, k) => ({ name: r.n.toLowerCase(), tvl: r.tvl, g: r.g == null ? -1e9 : r.g, age: r.age == null ? 1e9 : r.age, odds: r.m.odds, value: r.m.value, iv: r.iv, verdict: VO[r.plan.verdict] * 1e7 - r.plan.ph, ph: r.plan.ph })[k] ?? r.k;
   function visible() {
-    return rows.filter((r) => (st.verdict === 'all' || r.plan.verdict === st.verdict) && (st.group === 'brand' ? r.bt : st.group === 'all' || r.grp === st.group) && (st.cat === 'all' || r.c === st.cat) && (st.chain === 'all' || r.ch[0] === st.chain) && (!st.q || r.n.toLowerCase().indexOf(st.q) >= 0 || r.s.indexOf(st.q) >= 0))
+    return rows.filter((r) => (st.verdict === 'all' || r.plan.verdict === st.verdict) && (st.group === 'all' || r.grp === st.group) && (st.cat === 'all' || r.c === st.cat) && (st.chain === 'all' || r.ch[0] === st.chain) && (!st.q || r.n.toLowerCase().indexOf(st.q) >= 0 || r.s.indexOf(st.q) >= 0))
       .sort((a, b) => { const x = key(a, st.sort), y = key(b, st.sort); return (x < y ? -1 : x > y ? 1 : a.k - b.k) * st.dir; });
   }
   function table() {
@@ -309,7 +309,7 @@
       '<div class="card"><h2>Are the odds calibrated?</h2><p class="note">Leave-one-out odds in five bins: said (blue) against recorded (amber).</p><div class="cal">' + cal.map((c) => '<div><div class="pr"><i style="height:' + (c.predicted * 80).toFixed(0) + 'px;background:var(--sky)"></i><i style="height:' + (c.actual * 80).toFixed(0) + 'px;background:var(--amber)"></i></div><span class="m">' + P(c.predicted) + '→' + P(c.actual) + '</span><span>n ' + c.n + '</span></div>').join('') + '</div></div>' +
       '<div class="card"><h2>The peers’ record behind the odds</h2><table class="mini"><thead><tr><th>Listed</th>' + secs.map((s) => '<th class="n">' + s + '</th>').join('') + '</tr></thead><tbody>' +
       bands.map((b) => '<tr><td>' + b + '</td>' + secs.map((s) => { const q = O.peers.find((p) => p.band === b && p.sector === s), f = q.n ? q.tokens / q.n : 0; return '<td class="n" style="background:rgba(120,169,255,' + (0.05 + 0.4 * f).toFixed(2) + ')">' + (q.n ? q.tokens + '/' + q.n : '–') + '</td>'; }).join('') + '</tr>').join('') + '</tbody></table><p class="note">' + Math.round(O.rate * 100) + '% of ' + O.n + ' non-exchange protocols record a token; the odds model smooths this record.</p></div>' +
-      '<div class="card wide2"><h2>Set aside, and why</h2><p class="note">' + L.trades + ' protocols record a token with a market cap: they price the model and are never ranked (largest: ' + D.live.slice(0, 6).map((l) => esc(l[0]) + ' ' + esc(l[1] || '') + ' ' + money(l[4])).join(', ') + '). ' + L.unpriced + ' record a token without a price, mostly a brand’s other products. ' + L.wrapper + ' are wrapped, staked or bridged products of a traded asset (' + D.wrappers.slice(0, 5).map((w) => esc(w[0])).join(', ') + '), and ' + L.exchange + ' are exchanges: the watchlist’s own rules.</p></div>';
+      '<div class="card wide2"><h2>Set aside, and why</h2><p class="note">' + L.trades + ' protocols record a token with a market cap: they price the model and are never ranked (largest: ' + D.live.slice(0, 6).map((l) => esc(l[0]) + ' ' + esc(l[1] || '') + ' ' + money(l[4])).join(', ') + '). ' + L.unpriced + ' record a token without a price, mostly a brand’s other products. ' + L.brand + ' record none, but share their first name word with a protocol whose token trades: a launch there is likely that token, not a new one. ' + L.wrapper + ' are versioned releases or wrapped, staked or bridged products (' + D.wrappers.slice(0, 5).map((w) => esc(w[0])).join(', ') + '), and ' + L.exchange + ' are exchanges: the watchlist’s own rules.</p></div>';
     $('foot').innerHTML = [
       '<b>Farm plan.</b> Expected drop = odds × value × ' + 100 * A.drop_share + '% to users × (capital ÷ TVL) × (days ÷ 365). Costs: each chain’s transaction and exchange-withdrawal fee from a stated table (' + D.chains.filter((c) => c.rows > 0).map((c) => esc(c.names[0]) + (c.more || c.names.length > 1 ? ' and kin' : '') + ' ' + usd(c.gas) + ' + ' + usd(c.withdraw)).join(', ') + '), entry and exit spread, idle yield (' + A.idle_yield_pct + '% a year) where the position pays none, exploit risk of 1–2.5% a year by age.',
       '<b>Verdict.</b> FARM when net ≥ ' + usd(A.farm_net_usd) + ' and ≥ ' + usd(A.farm_per_hour_usd) + ' an hour at the least capital on the ladder ' + A.ladder.map(usd).join(', ') + ' up to your budget; MARGINAL when net is positive; SKIP when it is not, or the position can draw down past your limit.',
@@ -319,8 +319,8 @@
 
   // ------------------------------------------------------------ the detail view
   // what each term reads from this row, and what the reference row (every column at zero) is
-  const figOf = (t, r) => ({ tvl: money(r.tvl) + ' TVL', growth: pct(r.g) + ' in 7 days', age: age(r.age) + ' listed', unlisted: r.age == null ? 'no listing date' : 'dated', sector: 'sector ' + r.sec, brandtoken: r.bt ? 'yes: ' + r.bt : 'no', chains: r.ch.length + ' chains' })[t] || '';
-  const refOf = { tvl: 'at $65.7M TVL', growth: 'flat for 7 days', age: 'listed 1 yr', unlisted: 'dated', sector: 'sector other', brandtoken: 'with no same-name token', chains: 'on one chain' };
+  const figOf = (t, r) => ({ tvl: money(r.tvl) + ' TVL', growth: pct(r.g) + ' in 7 days', age: r.age == null ? 'undated, read as 5 yr' : age(r.age) + ' listed', unlisted: r.age == null ? 'no listing date' : 'dated', sector: 'sector ' + r.sec, chains: r.ch.length + ' chains' })[t] || '';
+  const refOf = { tvl: 'at $65.7M TVL', growth: 'flat for 7 days', age: 'listed 1 yr', unlisted: 'dated', sector: 'sector other', chains: 'on one chain' };
   // the figure as a chain of factors: the reference row, then each term's multiple, then the result
   function figureChain(M, x, se, r, odds) {
     const by = {}, ord = [];
