@@ -1,6 +1,8 @@
 // The snapshot, read and sorted into a ledger: every one of its protocols lands in exactly one group,
 // and the subjects the two models learn from and score are built from the snapshot's own fields.
 
+import { quantile } from './stats.ts';
+
 export interface Protocol {
   slug: string;
   name: string;
@@ -62,6 +64,9 @@ export const WRAPPER_CATEGORIES = new Set(['Bridge', 'Canonical Bridge', 'Liquid
 /** A name ending in a version marker (a space, then V2, v3, 2.0 and the like): one release of a wider protocol. */
 export const VERSIONED = /\s(v\d+(\.\d+)?|\d+\.\d+)$/i;
 export const isWrapper = (p: Protocol): boolean => (p.category !== null && WRAPPER_CATEGORIES.has(p.category)) || /\b(wrapped|staked|staking)\b/i.test(p.name) || VERSIONED.test(p.name);
+/** A peer the board could hold: not an exchange, and not in a category the watchlist's rule never
+ *  lists (bridges, liquid staking and restaking, restaked BTC). The odds model learns from these. */
+export const isBoardLike = (p: Protocol): boolean => !isExchange(p) && !(p.category !== null && WRAPPER_CATEGORIES.has(p.category));
 
 /** A brand stem: the name's first word, lower-cased letters and digits (three or more of them). */
 export function stemOf(name: string): string | null {
@@ -82,10 +87,12 @@ export interface Subject {
   name: string;
   category: string | null;
   sector: Sector;
+  chainsList: string[];
   tvl: number;
   change: number | null;
   chains: number;
-  age: number | null;
+  age: number; // days on DefiLlama with no token recorded; an undated listing gets its floor (undatedAge)
+  dated: boolean; // false when DefiLlama gives no listing day
   brand: number;
   catRank: number;
   listedOrder: number;
@@ -117,9 +124,19 @@ export class Universe {
   readonly catRank = new Map<string, number>();
   readonly ledger: Ledger;
   readonly families: Family[];
+  /** The snapshot's first dated listing. DefiLlama gives no day for protocols it tracked before it
+   *  began dating listings, so an undated protocol has run at least from then: undatedAge days. */
+  readonly datedSince: string;
+  readonly undatedAge: number;
+  /** The snapshot's empirical 5th-percentile 7-day TVL change (negative percent, e.g. -17.0): drives the exit rule. */
+  readonly exitDropPct: number;
 
   constructor(snap: Snapshot) {
     this.snap = snap;
+    this.datedSince = snap.protocols.map((p) => p.listed_at).filter((d): d is string => d !== null).sort()[0] ?? snap.as_of;
+    this.undatedAge = ageDays(snap.as_of, this.datedSince) ?? 0;
+    const ch7 = snap.protocols.map((p) => p.change_7d).filter((x): x is number => x !== null);
+    this.exitDropPct = ch7.length >= 20 ? Math.min(-10, Math.max(-35, quantile(ch7, 0.05))) : -20;
     this.bySlug = new Map(snap.protocols.map((p) => [p.slug, p]));
     for (const p of snap.protocols) {
       const s = stemOf(p.name);
@@ -166,6 +183,17 @@ export class Universe {
     return { group, counts, brandToken };
   }
 
+  /** Above the floor with no token, yet off the watchlist: the house rule left it out for a reason the
+   *  snapshot's ten fields do not show, a parent protocol DefiLlama names. Ranked, and badged. */
+  offList(p: Protocol): boolean {
+    return this.ledger.group.get(p.slug) === 'ranked' && p.tvl_usd >= this.snap.floor_usd && !this.snap.watchlist.includes(p.slug);
+  }
+
+  /** Days with no token on record: from the listing day, or the undated floor. */
+  ageOf(p: Protocol): number {
+    return ageDays(this.snap.as_of, p.listed_at) ?? this.undatedAge;
+  }
+
   /** A protocol as a subject of the models. */
   subject(p: Protocol): Subject {
     return {
@@ -173,10 +201,12 @@ export class Universe {
       name: p.name,
       category: p.category,
       sector: sectorOf(p.category),
+      chainsList: p.chains,
       tvl: Math.max(1, p.tvl_usd),
       change: p.change_7d,
       chains: Math.max(1, p.chains.length),
-      age: ageDays(this.snap.as_of, p.listed_at),
+      age: this.ageOf(p),
+      dated: p.listed_at !== null,
       brand: 1 + this.siblings(p).length,
       catRank: this.catRank.get(p.slug) ?? 0.5,
       listedOrder: p.listed_at === null ? 0 : Date.parse(`${p.listed_at}T00:00:00Z`) / 86_400_000,
@@ -206,16 +236,19 @@ export class Universe {
       const known = members.filter((p) => p.change_7d !== null);
       const knownTvl = known.reduce((s, p) => s + p.tvl_usd, 0);
       const change = knownTvl > 0 ? known.reduce((s, p) => s + p.tvl_usd * p.change_7d!, 0) / knownTvl : null;
-      const ages = members.map((p) => ageDays(this.snap.as_of, p.listed_at)).filter((a): a is number => a !== null);
+      const dated = members.every((p) => p.listed_at !== null);
       const base = this.subject(biggest);
+      const famChains = [...new Set(members.flatMap((p) => p.chains))];
       const subject: Subject = {
         ...base,
         slug: biggest.slug,
+        chainsList: famChains,
         tvl: Math.max(1, tvl),
         change,
-        chains: Math.max(1, new Set(members.flatMap((p) => p.chains)).size),
-        age: ages.length === members.length ? Math.max(...ages) : null,
-        listedOrder: ages.length === members.length ? Math.min(...members.map((p) => Date.parse(`${p.listed_at}T00:00:00Z`) / 86_400_000)) : 0,
+        chains: Math.max(1, famChains.length),
+        age: Math.max(...members.map((p) => this.ageOf(p))),
+        dated,
+        listedOrder: dated ? Math.min(...members.map((p) => Date.parse(`${p.listed_at}T00:00:00Z`) / 86_400_000)) : 0,
       };
       out.push({ key, symbol: members.find((p) => p.symbol !== null)?.symbol ?? null, mcap, members, subject });
     }

@@ -3,23 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lantern Radar v2 · pre-token protocols ranked by implied value</title>
+<title>Lantern Radar v3 · pre-token protocols ranked by implied value</title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="lamp" aria-hidden="true"></span><div><h1>Lantern Radar <em>v2</em></h1><p>pre-token protocols, valued from the snapshot's own token record</p></div></div>
+  <div class="brand">
+    <span class="lamp" aria-hidden="true"></span>
+    <div><h1>Lantern Radar <em>v3</em></h1><p>Pre-token protocols ranked by fitted launch value × peer token odds — and what to do about each one</p></div>
+  </div>
   <div class="meta" id="meta"></div>
 </header>
 <main>
-  <div class="home">
+  <div class="home" id="home">
     <section class="kpis" id="kpis" aria-label="Headline scores"></section>
     <div class="formula" id="formula"></div>
-    <section class="card ledger" id="ledger" aria-label="Protocol accounting and self-checks"></section>
-    <section class="controls" id="controls" aria-label="Filters"></section>
-    <section class="board" aria-label="Board"><div class="count" id="count"></div><table id="table"><thead></thead><tbody></tbody></table></section>
-    <section class="card evid" id="evid" aria-label="Out-of-sample evidence"></section>
-    <section class="more" id="more" aria-label="More evidence"></section>
+    <section class="acct" id="acct" aria-label="Protocol accounting and exclusions"></section>
+    <section class="checks" id="checks" aria-label="Browser self-checks"></section>
+    <section class="evid" id="evid" aria-label="Out-of-sample evidence"></section>
+    <nav class="tabs" id="tabs" aria-label="Views"></nav>
+    <section class="pane" id="pane-board">
+      <div class="controls" id="controls" aria-label="Filters"></div>
+      <div class="board"><div class="count" id="count"></div><table id="table"><thead></thead><tbody></tbody></table></div>
+      <section class="near" id="near" aria-label="Closest marginals"></section>
+    </section>
+    <section class="pane hide" id="pane-extra"></section>
     <footer class="foot" id="foot"></footer>
   </div>
   <article class="detail" id="detail" aria-live="polite"></article>

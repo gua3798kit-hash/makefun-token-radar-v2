@@ -1,13 +1,13 @@
-// The board: every protocol in the ledger's ranked group, scored by both models, given a farm plan,
-// ranked by implied value. Plus the dashboard's data: the model card, the ledger and the self-checks.
+// The board: every protocol in the ledger's ranked group, scored by both models, routed to its
+// cheapest chain for a costed farm plan, ranked by implied value. Plus the dashboard's data: model
+// evidence, protocol accounting ledger, set-aside giants, and self-check checksums.
 
-import { ASSUME, CHAIN_KINDS, chainCost, planFor, planSteps, positionFor, stepString, type Economics, type FarmInput, type StepRow } from './farm.ts';
-import { bootstrap, columnNames, fitModels, score, termInfo, type Models } from './models.ts';
-import { dot, quantile } from './stats.ts';
-import { round } from './stats.ts';
-import { cmp, type Protocol, Universe } from './universe.ts';
+import { ASSUME, CHAIN_KINDS, chainCost, cheapestChain, planFor, planSteps, positionFor, stepString, type Economics, type FarmInput, type StepRow } from './farm.ts';
+import { bootstrap, columnNames, fitModels, HUBER_DELTA, score, termInfo, type Models } from './models.ts';
+import { dot, quantile, round } from './stats.ts';
+import { cmp, type Protocol, Universe, WRAPPER_CATEGORIES } from './universe.ts';
 
-export const MODEL_VERSION = 'lantern-v2.4';
+export const MODEL_VERSION = 'lantern-v3';
 
 export interface BoardRow {
   rank: number;
@@ -16,21 +16,39 @@ export interface BoardRow {
   category: string | null;
   sector: string;
   chains: string[];
+  farm_chain: string;
   tvl_usd: number;
   change_7d: number | null;
   listed_at: string | null;
-  age_days: number | null;
-  group: 'watchlist' | 'early';
+  age_days: number; // days with no token on record; undated listings get the snapshot's dated floor
+  age_dated: boolean;
+  group: 'watchlist' | 'off-list' | 'early';
   token_status: 'pre-token' | 'brand token recorded';
   brand_token: string | null;
-  token_odds: number;
+  token_odds: number; // share of board-like peers (years listed, category, chain, TVL, 7d growth) with a token
   value_if_token_usd: number;
   value_range_usd: { p10: number; p25: number; p75: number; p90: number };
   implied_value_usd: number;
   implied_range_usd: { p25: number; p75: number };
-  farm: { verdict: Economics['verdict']; capital_usd: number; days: number; net_usd: number; net_per_hour_usd: number; fees_usd: number; drop_usd: number; risk_usd: number; hours: number; min_viable_usd: number | null; drawdown_pct: number };
-  rank_range: { p5: number; p95: number }; // the rank across 200 bootstrap refits of both models
-  comparables: { name: string; symbol: string | null; tvl_usd: number; mcap_usd: number; blind_usd: number }[];
+  farm: {
+    verdict: Economics['verdict'];
+    hurdle: string;
+    capital_usd: number;
+    days: number;
+    net_of_fees_usd: number;
+    net_per_hour_fees_usd: number;
+    net_usd: number;
+    net_per_hour_usd: number;
+    fees_usd: number;
+    carry_usd: number;
+    risk_usd: number;
+    drop_usd: number;
+    hours: number;
+    min_viable_usd: number | null;
+    drawdown_pct: number;
+  };
+  rank_range: { p5: number; p95: number }; // 5th-95th percentile rank across 200 bootstrap refits
+  comparables: { name: string; symbol: string | null; category: string | null; tvl_usd: number; mcap_usd: number; blind_usd: number }[];
   scenarios: { label: string; value_usd: number; odds: number; implied_usd: number }[];
   farm_table: StepRow[];
   farm_steps: string[];
@@ -80,19 +98,23 @@ export function buildBoard(u: Universe): { board: BoardRow[]; models: Models; sc
     order.forEach(([, i], k) => ranks[i]!.push(k + 1));
   }
   scored.forEach((s, i) => (s.range = [Math.round(quantile(ranks[i]!, 0.05)), Math.round(quantile(ranks[i]!, 0.95))]));
-  // How often each fitted weight keeps its sign across the refits: a kept term should not flip.
   const holds = (reps: number[][], w: number[]) => w.map((wj, j) => reps.filter((r) => Math.sign(r[j]!) === Math.sign(wj)).length / reps.length);
   models.boot = { n: BOOT, se_value: boot.se_value, se_odds: boot.se_odds, sign_value: holds(boot.value, models.value.weights), sign_odds: holds(boot.odds, models.odds.weights) };
 
-  // Nearest traded comparables: the token families closest in the value model's own terms.
-  const famX = models.value.samples.map((f) => score(models, f.subject).xv);
+  // Nearest traded comparables: prefer board-like families (same category first, then closest log TVL).
+  const famLogTvl = models.value.families.map((f) => Math.log(f.subject.tvl));
   for (const s of scored) {
-    s.comps = famX
-      .map((x, j) => [x.reduce((d, v, k) => d + (k === 0 ? 0 : (v - s.xv[k]!) ** 2), 0), j] as const)
+    const lt = Math.log(Math.max(1, s.p.tvl_usd));
+    s.comps = models.value.families
+      .map((f, j) => {
+        const isWrap = f.subject.category !== null && WRAPPER_CATEGORIES.has(f.subject.category) ? 4 : 0;
+        const sameCat = f.subject.category !== null && f.subject.category === s.p.category ? 0 : 1.1;
+        const dist = Math.abs(famLogTvl[j]! - lt) + sameCat + isWrap;
+        return [dist, j] as const;
+      })
       .sort((a, b) => a[0] - b[0] || a[1] - b[1])
       .slice(0, 5)
       .map(([, j]) => j);
-    // What moves the value: the same protocol with one figure of its record changed.
     const base = u.subject(s.p);
     const alt = (label: string, change: Partial<typeof base>): [string, number, number, number] => {
       const r = score(models, { ...base, ...change });
@@ -103,7 +125,8 @@ export function buildBoard(u: Universe): { board: BoardRow[]; models: Models; sc
       alt('TVL 30% lower', { tvl: base.tvl * 0.7 }),
       alt('TVL 50% higher', { tvl: base.tvl * 1.5 }),
       alt('7-day change 0%', { change: 0 }),
-      alt('six more months, still no token', { age: base.age === null ? null : base.age + 182 }),
+      alt('+1 year, no token', { age: base.age + 365 }),
+      alt('+2 years, no token', { age: base.age + 730 }),
     ];
   }
   const o = models.value.offsets;
@@ -111,11 +134,11 @@ export function buildBoard(u: Universe): { board: BoardRow[]; models: Models; sc
     const p = s.p;
     const value = Math.exp(s.lnValue);
     const subj = u.subject(p);
-    const chain = p.chains[0] ?? 'Ethereum';
+    const chain = cheapestChain(p.chains);
     const cc = chainCost(chain);
-    const input: FarmInput = { tvl: subj.tvl, odds: s.odds, value, gas: cc.gas, withdraw: cc.withdraw, age: subj.age, pos: positionFor(subj.sector, p.category, p.name) };
-    const { viable, e } = planFor(input, ASSUME.horizon_days, ASSUME.max_drawdown_pct, ASSUME.budget_usd);
-    const table = planSteps(p.slug, p.name, chain, input, e, viable);
+    const input: FarmInput = { tvl: subj.tvl, odds: s.odds, value, gas: cc.gas, withdraw: cc.withdraw, age: subj.age, exitDropPct: u.exitDropPct, pos: positionFor(subj.sector, p.category, p.name) };
+    const { viable, e } = planFor(input, ASSUME.horizon_days, ASSUME.max_drawdown_pct, ASSUME.budget_usd, ASSUME.drop_share);
+    const table = planSteps(p.slug, p.name, chain, input, e, viable, ASSUME.drop_share);
     const brand = u.ledger.brandToken.get(p.slug) ?? null;
     return {
       rank: i + 1,
@@ -124,11 +147,13 @@ export function buildBoard(u: Universe): { board: BoardRow[]; models: Models; sc
       category: p.category,
       sector: subj.sector,
       chains: p.chains,
+      farm_chain: chain,
       tvl_usd: p.tvl_usd,
       change_7d: p.change_7d,
       listed_at: p.listed_at,
       age_days: subj.age,
-      group: watch.has(p.slug) ? 'watchlist' : 'early',
+      age_dated: subj.dated,
+      group: watch.has(p.slug) ? 'watchlist' : u.offList(p) ? 'off-list' : 'early',
       token_status: brand === null ? 'pre-token' : 'brand token recorded',
       brand_token: brand,
       token_odds: round(s.odds, 4),
@@ -138,13 +163,17 @@ export function buildBoard(u: Universe): { board: BoardRow[]; models: Models; sc
       implied_range_usd: { p25: Math.round(s.implied * Math.exp(o.p25)), p75: Math.round(s.implied * Math.exp(o.p75)) },
       farm: {
         verdict: e.verdict,
+        hurdle: e.hurdle,
         capital_usd: e.capital,
         days: e.days,
+        net_of_fees_usd: round(e.net_of_fees, 2),
+        net_per_hour_fees_usd: round(e.per_hour_fees, 2),
         net_usd: round(e.net, 2),
         net_per_hour_usd: round(e.per_hour, 2),
         fees_usd: round(e.fees, 2),
-        drop_usd: round(e.drop, 2),
+        carry_usd: round(e.carry, 2),
         risk_usd: round(e.risk, 2),
+        drop_usd: round(e.drop, 2),
         hours: round(e.hours, 2),
         min_viable_usd: viable,
         drawdown_pct: input.pos.drawdown_pct,
@@ -152,7 +181,7 @@ export function buildBoard(u: Universe): { board: BoardRow[]; models: Models; sc
       rank_range: { p5: s.range[0], p95: s.range[1] },
       comparables: s.comps.map((j) => {
         const f = models.value.families[j]!;
-        return { name: f.subject.name, symbol: f.symbol, tvl_usd: Math.round(f.subject.tvl), mcap_usd: Math.round(f.mcap), blind_usd: Math.round(Math.exp(models.value.looPred[j]!)) };
+        return { name: f.subject.name, symbol: f.symbol, category: f.subject.category, tvl_usd: Math.round(f.subject.tvl), mcap_usd: Math.round(f.mcap), blind_usd: Math.round(Math.exp(models.value.looPred[j]!)) };
       }),
       scenarios: s.scen.map(([label, v, od, iv]) => ({ label, value_usd: Math.round(v), odds: round(od, 4), implied_usd: iv })),
       farm_table: table,
@@ -188,10 +217,27 @@ export function radarData(u: Universe, board: BoardRow[], models: Models, scored
   const od = models.odds;
   const c = u.ledger.counts;
   const watchOnBoard = u.snap.watchlist.filter((s) => board.some((r) => r.slug === s)).length;
+  const setAsideTop = u.snap.protocols
+    .filter((p) => {
+      const g = u.ledger.group.get(p.slug);
+      return g === 'exchange' || g === 'wrapper' || g === 'brand';
+    })
+    .sort((a, b) => b.tvl_usd - a.tvl_usd)
+    .slice(0, 8)
+    .map((p) => [p.name, p.tvl_usd, u.ledger.group.get(p.slug)]);
+  const brandOut = u.snap.protocols
+    .filter((p) => u.ledger.group.get(p.slug) === 'brand')
+    .sort((a, b) => b.tvl_usd - a.tvl_usd)
+    .map((p) => [p.name, u.ledger.brandToken.get(p.slug) ?? '', p.tvl_usd]);
+  const offListTop = board
+    .filter((r) => r.group === 'off-list')
+    .sort((a, b) => b.tvl_usd - a.tvl_usd)
+    .slice(0, 7)
+    .map((r) => [r.name, r.tvl_usd]);
   const live = u.snap.protocols
     .filter((p) => u.ledger.group.get(p.slug) === 'trades')
     .sort((a, b) => (b.mcap_usd ?? 0) - (a.mcap_usd ?? 0))
-    .slice(0, 30)
+    .slice(0, 20)
     .map((p) => [p.name, p.symbol, p.category, p.tvl_usd, p.mcap_usd]);
   return {
     version: MODEL_VERSION,
@@ -199,42 +245,66 @@ export function radarData(u: Universe, board: BoardRow[], models: Models, scored
     source: u.snap.source,
     floor_usd: u.snap.floor_usd,
     protocols: u.snap.protocols.length,
-    ledger: { ...c, watchlist: u.snap.watchlist.length, watch_on_board: watchOnBoard, brand_token: [...u.ledger.brandToken.keys()].length },
+    exit_drop_pct: round(u.exitDropPct, 2),
+    ledger: {
+      ...c,
+      watchlist: u.snap.watchlist.length,
+      watch_on_board: watchOnBoard,
+      off_list: board.filter((r) => r.group === 'off-list').length,
+      early: board.filter((r) => r.group === 'early').length,
+      dated_since: u.datedSince,
+      undated_age: u.undatedAge,
+    },
+    set_aside: setAsideTop,
+    brand_out: brandOut,
+    off_list_top: offListTop,
     total_implied_usd: board.reduce((s, r) => s + r.implied_value_usd, 0),
     checksum: fnv(board.map((r) => `${r.rank}|${r.slug}|${r.implied_value_usd}|${r.farm_steps.join('\n')}`).join('\n')),
     assume: ASSUME,
     value: {
       terms: v.terms,
-      cols: columnNames(v.terms),
+      cols: columnNames(v.terms, models.ctx),
+      pen: v.pen,
+      delta: HUBER_DELTA,
       labels: Object.fromEntries([...v.selection.table, ...od.selection.table].map((t) => [t.id, termInfo(t.id).label])),
       weights: v.weights,
       score: v.selection.score,
+      lad: v.lad,
       table: v.selection.table,
       path: v.selection.path,
       offsets: v.offsets,
       coverage: v.coverage,
       n: v.samples.length,
-      // the training set itself, so the page can refit the model and re-run leave-one-out
       y: v.samples.map((s) => s.y),
       X: v.samples.map((_, i) => designRow(models, i)),
-      names: v.samples.map((s) => s.subject.name),
-      fam: v.families.map((f, j) => [f.subject.name, f.symbol, Math.round(f.subject.tvl), Math.round(f.mcap), Math.round(Math.exp(v.looPred[j]!)), f.subject.sector]),
+      fam: v.families.map((f, j) => [f.subject.name, f.symbol, f.subject.category, Math.round(f.subject.tvl), Math.round(f.mcap), Math.round(Math.exp(v.looPred[j]!))]),
       flat: v.flat,
       boot: models.boot,
     },
-    odds: { terms: od.terms, cols: columnNames(od.terms), weights: od.weights, score: od.selection.score, table: od.selection.table, path: od.selection.path, calibration: od.calibration, peers: od.peers, n: od.samples.length, rate: od.samples.filter((s) => s.y === 1).length / od.samples.length },
+    odds: {
+      terms: od.terms,
+      cols: columnNames(od.terms, models.ctx),
+      weights: od.weights,
+      score: od.selection.score,
+      table: od.selection.table,
+      path: od.selection.path,
+      calibration: od.calibration,
+      ages: od.ages,
+      pen: od.pen,
+      n: od.samples.length,
+      rate: od.samples.filter((s) => s.y === 1).length / od.samples.length,
+    },
     live,
-    // the chain cost table, with the board rows each row prices
     chains: Object.entries(CHAIN_KINDS).map(([kind, k]) => {
-      const on = board.filter((r) => chainCost(r.chains[0] ?? 'Ethereum').kind === kind);
-      const names = [...new Set(on.map((r) => r.chains[0] ?? 'Ethereum'))].sort((a, b) => on.filter((r) => r.chains[0] === b).length - on.filter((r) => r.chains[0] === a).length || (a < b ? -1 : 1));
+      const on = board.filter((r) => chainCost(r.farm_chain).kind === kind);
+      const names = [...new Set(on.map((r) => r.farm_chain))].sort((a, b) => on.filter((r) => r.farm_chain === b).length - on.filter((r) => r.farm_chain === a).length || (a < b ? -1 : 1));
       return { kind, gas: k.gas, withdraw: k.withdraw, basis: k.basis, rows: on.length, names: names.slice(0, 4), more: Math.max(0, names.length - 4) };
     }),
-    wrappers: u.snap.protocols.filter((p) => u.ledger.group.get(p.slug) === 'wrapper').sort((a, b) => b.tvl_usd - a.tvl_usd).slice(0, 12).map((p) => [p.name, p.category, p.tvl_usd]),
     watchlist: u.snap.watchlist,
     rows: board.map((r) => {
       const s = bySlug.get(r.slug)!;
       const pos = positionFor(r.sector as never, r.category, r.name);
+      const cc = chainCost(r.farm_chain);
       return {
         k: r.rank,
         s: r.slug,
@@ -242,23 +312,25 @@ export function radarData(u: Universe, board: BoardRow[], models: Models, scored
         c: r.category,
         sec: r.sector,
         ch: r.chains,
+        fc: r.farm_chain,
         tvl: r.tvl_usd,
         g: r.change_7d,
         age: r.age_days,
+        dt: r.age_dated ? 1 : 0,
         grp: r.group,
         bt: r.brand_token,
         iv: r.implied_value_usd,
         xv: s.xv,
         xo: s.xo,
         pos,
-        gas: chainCost(r.chains[0] ?? 'Ethereum').gas,
-        wd: chainCost(r.chains[0] ?? 'Ethereum').withdraw,
-        ck: chainCost(r.chains[0] ?? 'Ethereum').kind,
+        gas: cc.gas,
+        wd: cc.withdraw,
+        ck: cc.kind,
         rr: [r.rank_range.p5, r.rank_range.p95],
         h: fnv(r.farm_steps.join('\n')),
         cp: s.comps,
         sc: s.scen,
-        f: [r.farm.verdict, r.farm.net_usd, r.farm.net_per_hour_usd, r.farm.min_viable_usd, r.farm.capital_usd],
+        f: [r.farm.verdict, r.farm.net_of_fees_usd, r.farm.net_usd, r.farm.net_per_hour_usd, r.farm.min_viable_usd, r.farm.capital_usd],
       };
     }),
   };

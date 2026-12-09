@@ -4,53 +4,54 @@
 [![rank](https://make.fun/badge/token-radar-01/gua3798kit-hash/makefun-token-radar-v2/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 [![reward](https://make.fun/badge/token-radar-01/gua3798kit-hash/makefun-token-radar-v2/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-**Lantern Radar v2**: a token launch radar for make.fun's `token-radar-01`. It reads the sealed DefiLlama
-snapshot (758 protocols), ranks the 192 that record no token (the 40-slug watchlist and 152 early ones)
-by implied value = value if a token launches × token odds, and gives every one a costed farm plan.
+**Lantern Radar v3**: a token launch radar for make.fun's `token-radar-01`. It reads the sealed DefiLlama
+snapshot (758 protocols), accounts for every one in a disjoint lane, ranks the 192 pre-token protocols
+(40 watchlist, 19 off-list above the $50M floor, 133 early below it) by `implied value = launch value × token odds`,
+and builds a cheapest-chain, costed 9-step farm plan for every row.
 
-- **Value model**: a median (LAD) regression of ln market cap on token families (every non-exchange token
-  with a price, TVL summed over the family). Eleven candidate terms, all read from the snapshot's own
-  figures. Forward selection adds a term only if it lowers the typical held-out miss in both leave-one-out
-  and walk-forward tests; a backward check then drops any kept term the model does better without in
-  either test. On this snapshot that leaves the size curve alone (ln TVL): a miss of x3.49 left out and
-  x2.65 walk-forward, against x4.88 and x4.59 for one flat cap/TVL multiple. Also scored 5-fold and
-  older-to-newer, with 200 seeded bootstrap refits for standard errors, a same-sign share for every kept
-  weight, and per-row rank ranges.
-- **Token odds**: a logistic model of whether a protocol's record carries a token (the peers' record),
-  selected the same way from figures only (age, listing date, TVL, 7-day growth, chain count, sector)
-  and scored by Brier against the base rate. Time listed, sector, TVL and 7-day growth survive, so all
-  three figures the brief names (TVL, growth, time with no token) move every row's implied value, each
-  with a held-out test and a bootstrap sign, and the cover says where each one landed. No term reads a
-  name.
-- **Ranges**: conformal, from the value model's own leave-one-out misses; coverage is measured.
-- **Farm plans**: eleven tagged steps per protocol (setup, verify, fund, deposit, points, cadence, exit
-  rule, exit, claim, records, the bill), each with its cost and time, priced at the least capital on a
-  ladder that clears FARM (net >= $25 and >= $30 an hour), else MARGINAL or SKIP. Transactions and the
-  exchange withdrawal are priced from a stated per-chain table (`lib/farm.ts`, `CHAIN_KINDS`); the board
-  opens any plan inline and the detail view shows the same plan priced on every chain row.
-- **Separation**: protocols that record a token price the value model and are never ranked. Also set
-  aside, unless the watchlist names them: versioned releases (a name ending V2, v3, 2.0), wrapped, staked
-  or bridged products, exchanges (the watchlist's own rules), and protocols whose first name word is
-  shared with a protocol whose token trades, since a launch there is likely that token, not a new one.
-- **Ledger and self-checks**: every snapshot protocol lands in exactly one group, and the page re-scores
-  every row, re-writes every farm step and refits the value model in the browser to check them.
-- **Page**: every panel names the function in `dashboard/app.js` that draws it, and the file opens with
-  a map from panel to function. Four screenshots (board, a detail, a filtered board with a plan open, the
-  held-out evidence) are taken by `tools/shoot.mjs` at 1200 CSS pixels and 1.2x, so the type stays legible when scaled.
+- **Value model (`lib/models.ts`, `lib/stats.ts`)**: Huber IRLS regression (`δ = 1.0`) of `ln(market cap)`
+  on all 119 non-exchange priced token families (TVL summed over each family), with per-column ridge
+  penalties. Eleven snapshot-derived candidate terms (including a pure-noise slug placebo) are tested
+  out of sample in both leave-one-out and walk-forward folds, requiring at least 0.5% improvement in both
+  tests (plus a backward check). `TVL (log)` and shrunk `Category` (`λ = 20`) survive: **×3.34 LOO** and
+  **×2.52 walk-forward** median miss against **×4.88 / ×4.59** for a flat cap/TVL multiple (and ×2.66 WF
+  under LAD). Conformal P25–P75 and P10–P90 bands come from held-out residuals and report out-of-sample
+  coverage (`48% / 78%` LOO, `44% / 73%` walk-forward); 200 seeded bootstrap refits give weight standard
+  errors, sign stability, and per-row rank ranges.
+- **Token odds model**: L2-penalised logistic regression over all **525 board-like peers** (excluding
+  exchanges, bridges, liquid staking/restaking, and restaked BTC). Nine leak-free candidate terms
+  (including a pure-noise placebo) face both 10-fold and walk-forward Brier tests. Five survive:
+  **years listed without a token** (monotonic linear spine, undated listings floored at the first dated
+  listing `2021-10-20` = `5.1y*`), **shrunk category** (`λ = 3`), **shrunk chain ecosystem** (`λ = 4`),
+  **TVL (log)**, and **7-day TVL growth** — improving 10-fold Brier from `0.241` to **`0.168`** (**AUC `0.821`**)
+  and walk-forward Brier from `0.324` to **`0.211`** (**AUC `0.697`**), with near-diagonal 5-bin calibration
+  (`14→10`, `30→29`, `50→49`, `70→74`, `90→90`). Both placebos are rejected.
+- **Farm plans (`lib/farm.ts`)**: each protocol automatically routes to its **cheapest supported chain**
+  from a stated fee schedule (`CHAIN_KINDS`). Direct out-of-pocket fees (gas, exchange withdrawal, swap
+  spread — 0% on 1:1 USDC lending/vaults) are separated from 4% T-bill idle carry and age-tiered exploit
+  reserves (`1–2.5%/yr`). `FARM` requires clearing fees, carry/risk, ≥$25 net, and ≥$25/h at minimum
+  viable capital; `MARGINAL` covers direct fees and names the failed hurdle; `SKIP` loses on fees or
+  drawdown. The exit trigger is derived empirically from the snapshot's 5th-percentile 7-day TVL drop
+  (`-17.0%`). Nine concrete, costed, timed steps reconcile to the dollar in Step 9.
+- **Separation & protocol accounting (`lib/universe.ts`)**: all 758 protocols land in one disjoint lane:
+  40 watchlist + 19 off-list ≥$50M + 133 early ranked; 128 priced live-token + 288 unpriced live-token;
+  6 same-brand rows whose brand token trades, 92 wrapped/staked/bridged/versioned products, and 52
+  exchanges set aside and never ranked.
+- **Evidence-first dashboard (`dashboard/`)**: entire static source (`index.html`, `style.css`, `app.js`)
+  fits whole inside the 65,536-byte dossier cap with zero network requests. In the browser, `app.js`
+  recomputes all 192 implied values, rewrites and hashes all 192 nine-step farm plans, and refits the
+  Huber leave-one-out model live (`×3.34`). Three crisp screenshots (`1-board.jpg`, `2-detail.jpg`,
+  `3-filtered.jpg`) present the evidence-first cover, full #1 protocol audit with size-curve scatter &
+  9-step plan, and the filtered FARM view with closest marginals.
 
-No protocol name is special-cased; everything follows from the snapshot. Node 22, standard library only,
-no network; two runs write the same bytes.
+No protocol name is hardcoded; everything follows from `/input/snapshot.json`. Node 22, standard library
+only, no network; two runs write byte-identical outputs.
 
 ## Run it
 
 ```sh
 MAKEFUN_OUTPUT_DIR=out node main.ts --input /path/to/snapshot.json
 ```
-
-`main.ts` writes `board.json`, `data.js`, `dashboard/`, `screenshots/` and `dossier.json` to the output
-directory. `lib/` holds the models (`models.ts`, `stats.ts`), the ledger (`universe.ts`), the farm plan
-(`farm.ts`) and the board (`board.ts`). `tools/` holds development aids that `main.ts` never runs: the
-first model experiments, a fit report and the screenshot script.
 
 ---
 

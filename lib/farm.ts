@@ -1,6 +1,6 @@
-// The farm plan: what one position in a protocol costs, what it may earn, and the steps to run it.
-// The same arithmetic runs in the dashboard (dashboard/app.js, function economics), so the page's
-// sliders recompute a plan exactly as main.ts wrote it into board.json.
+// The farm plan: what one position in a protocol costs on its cheapest supported chain, what it may
+// earn pro rata, and the concrete steps to run it. The same arithmetic runs in dashboard/app.js
+// (economics, planSteps), so the page's sliders recompute every plan identically to board.json.
 
 import type { Sector } from './universe.ts';
 
@@ -9,60 +9,58 @@ export const ASSUME = {
   budget_usd: 10000, // the most the reader puts into one protocol (the page's slider)
   horizon_days: 120, // how long the position is held (the page's slider)
   max_drawdown_pct: 35, // the largest price drawdown the reader accepts (the page's slider)
-  drop_share: 0.15, // users' drop as a share of the value if the token launched
+  drop_share: 0.12, // users' drop as a share of the value if the token launched (slider)
   drop_year_days: 365, // the drop is split pro rata over one year of the protocol's TVL
-  checkin_days: 14, // one qualifying action every 14 days
-  setup_hours: 1, // wallet, check, fund, deposit, points page: 10 + 5 + 20 + 15 + 10 minutes
-  checkin_hours: 0.15, // an active check-in (a transaction)
-  look_hours: 0.05, // a passive check-in (a look at the points page)
-  exit_hours: 0.5,
-  farm_net_usd: 25, // FARM needs at least this net...
-  farm_per_hour_usd: 30, // ...and at least this per hour of the reader's time
-  idle_yield_pct: 4, // what the capital would earn idle (a T-bill), charged when the position pays no yield
-  exit_tvl_pct: 70, // leave early if TVL prints below this share of today's
-  ladder: [250, 500, 1000, 2500, 5000, 10000, 25000],
+  checkin_days: 14, // one qualifying check-in every 14 days
+  setup_hours: 1, // wallet, verify, fund, deposit, points page: 10 + 5 + 20 + 15 + 10 min
+  checkin_hours: 0.15, // an active check-in (an on-chain transaction)
+  look_hours: 0.05, // a passive check-in (reading the points page)
+  exit_hours: 0.5, // withdraw + claim
+  farm_net_usd: 25, // FARM needs at least this net after fees, carry and risk...
+  farm_per_hour_usd: 25, // ...and at least this per hour of the reader's time
+  idle_yield_pct: 4, // 4% T-bill opportunity cost when the position earns no yield of its own
+  ladder: [500, 1000, 2500, 5000, 10000, 25000],
 };
 
 export interface Position {
   verb: string;
   asset: string;
   checkin: string;
-  spread_pct: number; // entry plus exit, per cent of capital
+  spread_pct: number; // entry plus exit swap/slippage cost, per cent of capital (0 for 1:1 USDC vaults/lending)
   drawdown_pct: number; // price drawdown the position can see
-  yields: boolean; // whether the position earns its own yield (no idle charge)
-  checkin_fee_pct: number; // fee per check-in, per cent of capital
-  active: boolean; // whether a check-in is a transaction (activity points) or only a look (balance points)
+  yields: boolean; // whether the position earns its own yield (no idle T-bill charge)
+  checkin_fee_pct: number; // fee per active check-in, per cent of capital
+  active: boolean; // whether a check-in is a transaction or only a read
 }
 
-/** The position a sector's plan takes: the action, its asset, its spread, its drawdown. */
+/** The position a sector's plan takes: action, asset, direct swap spread, drawdown, yield, cadence. */
 export function positionFor(sector: Sector, category: string | null, name: string): Position {
   const c = category ?? '';
   if (sector === 'trade' && /Dexs/.test(c))
     return { verb: `Add liquidity to ${name}'s deepest stablecoin pair`, asset: 'USDC and USDT', checkin: 'confirm the position is in range and its points are counting (no transaction)', spread_pct: 0.2, drawdown_pct: 8, yields: true, checkin_fee_pct: 0, active: false };
   if (sector === 'trade')
-    return { verb: `Deposit USDC as margin on ${name} and hold a small hedged position (long and short the same market)`, asset: 'USDC', checkin: 'roll the hedged position once, at the smallest size the venue allows', spread_pct: 0.3, drawdown_pct: 15, yields: false, checkin_fee_pct: 0.05, active: true };
+    return { verb: `Deposit USDC as margin on ${name} and hold a small hedged position (long and short the same market)`, asset: 'USDC', checkin: 'roll the hedged position once at the smallest size the venue allows', spread_pct: 0.3, drawdown_pct: 15, yields: false, checkin_fee_pct: 0.05, active: true };
   if (sector === 'lend')
-    return { verb: `Supply USDC to ${name}'s main market and borrow nothing`, asset: 'USDC', checkin: 'confirm the supply still shows on the points page (no transaction)', spread_pct: 0.1, drawdown_pct: 3, yields: true, checkin_fee_pct: 0, active: false };
+    return { verb: `Supply USDC to ${name}'s main lending market and borrow nothing`, asset: 'USDC', checkin: 'confirm the supply still shows on the points page (no transaction)', spread_pct: 0, drawdown_pct: 3, yields: true, checkin_fee_pct: 0, active: false };
   if (sector === 'vault')
-    return { verb: `Deposit USDC into ${name}'s largest USDC vault`, asset: 'USDC', checkin: 'check the vault curator and cap have not changed and its points are counting (no transaction)', spread_pct: 0.1, drawdown_pct: 3, yields: true, checkin_fee_pct: 0, active: false };
+    return { verb: `Deposit USDC into ${name}'s largest USDC vault`, asset: 'USDC', checkin: 'check the vault curator and cap have not changed and its points are counting (no transaction)', spread_pct: 0, drawdown_pct: 3, yields: true, checkin_fee_pct: 0, active: false };
   if (sector === 'rwa')
-    return { verb: `Mint or subscribe to ${name}'s yield token with USDC (finish its KYC first if it asks)`, asset: 'USDC', checkin: 'confirm the holding and its points on the issuer page (no transaction)', spread_pct: 0.1, drawdown_pct: 2, yields: true, checkin_fee_pct: 0, active: false };
+    return { verb: `Mint or subscribe to ${name}'s yield token with USDC (finish its KYC first if it asks)`, asset: 'USDC', checkin: 'confirm the holding and its points on the issuer page (no transaction)', spread_pct: 0, drawdown_pct: 2, yields: true, checkin_fee_pct: 0, active: false };
   if (sector === 'wrap' && /Bridge/.test(c))
     return { verb: `Bridge USDC across ${name} to its destination chain and use it there`, asset: 'USDC', checkin: `bridge the position back and forth once through ${name}`, spread_pct: 0.2, drawdown_pct: 3, yields: false, checkin_fee_pct: 0.06, active: true };
   if (sector === 'wrap')
     return { verb: `Stake the chain's native asset through ${name} and keep the receipt token`, asset: 'the native asset', checkin: 'confirm the receipt token and its points are counting (no transaction)', spread_pct: 0.3, drawdown_pct: 30, yields: true, checkin_fee_pct: 0, active: false };
-  return { verb: `Deposit USDC into ${name}'s main product`, asset: 'USDC', checkin: 'make one qualifying action in the app (a deposit top-up or a claim)', spread_pct: 0.2, drawdown_pct: 10, yields: false, checkin_fee_pct: 0, active: true };
+  return { verb: `Deposit USDC into ${name}'s main product`, asset: 'USDC', checkin: 'make one qualifying action in the app (a small top-up or a claim)', spread_pct: 0.1, drawdown_pct: 10, yields: false, checkin_fee_pct: 0, active: true };
 }
 
 /**
- * What a transaction and an exchange withdrawal cost on each chain, in dollars: a stated table of
- * typical fees around the snapshot's day, not a live quote. A chain the table does not name is
- * charged the 'other' row and says so.
+ * Typical per-transaction gas and exchange USDC withdrawal fees by chain tier around the snapshot
+ * date (a stated schedule, not a live quote). Unlisted chains price from 'other' and say so.
  */
 export interface ChainCost {
-  kind: string; // the table row it prices from
-  gas: number; // one transaction (an approve, a deposit, a claim)
-  withdraw: number; // an exchange's withdrawal fee for USDC to this chain
+  kind: string;
+  gas: number;
+  withdraw: number;
   basis: string;
 }
 export const CHAIN_KINDS: Record<string, { gas: number; withdraw: number; basis: string; chains: string[] }> = {
@@ -80,7 +78,23 @@ export function chainCost(chain: string): ChainCost {
   return { kind: 'other', gas: o.gas, withdraw: o.withdraw, basis: o.basis };
 }
 
-/** Yearly chance of losing the position to an exploit, by how long the protocol has run. */
+/** Pick the protocol's cheapest supported chain from the fee schedule (tie-broken by snapshot order). */
+export function cheapestChain(chains: string[]): string {
+  if (chains.length === 0) return 'Ethereum';
+  let best = chains[0]!;
+  let bestCost = Infinity;
+  for (const ch of chains) {
+    const cc = chainCost(ch);
+    const total = 5 * cc.gas + cc.withdraw;
+    if (total < bestCost) {
+      bestCost = total;
+      best = ch;
+    }
+  }
+  return best;
+}
+
+/** Yearly expected exploit loss rate by how long the protocol has run. */
 export function lossRatePct(age: number | null): number {
   if (age === null || age >= 730) return 1;
   if (age >= 365) return 1.5;
@@ -95,55 +109,76 @@ export interface Economics {
   gas: number;
   spread: number;
   checkin_fees: number;
-  idle: number;
-  risk: number;
-  fees: number; // gas + spread + check-in fees + idle
-  drop: number; // expected drop: odds x value x share x your share of a year's TVL
-  net: number;
+  fees: number; // direct out-of-pocket fees: gas + swap spread + active check-in fees
+  carry: number; // 4% T-bill opportunity cost when the position pays no yield of its own
+  risk: number; // age-tiered smart-contract exploit reserve
+  drop: number; // pro-rata expected drop: odds x value x drop_share x (capital / TVL) x (days / 365)
+  net_of_fees: number; // drop - fees
+  net: number; // drop - fees - carry - risk
   hours: number;
-  per_hour: number;
+  per_hour_fees: number; // net_of_fees / hours
+  per_hour: number; // net / hours
   verdict: 'FARM' | 'MARGINAL' | 'SKIP';
+  hurdle: string;
 }
 
 export interface FarmInput {
   tvl: number;
   odds: number;
   value: number;
-  gas: number; // one transaction on its chain
-  withdraw: number; // the exchange withdrawal to its chain
+  gas: number;
+  withdraw: number;
   age: number | null;
+  exitDropPct: number; // empirical 5th-percentile 7d drop from snapshot (e.g. -17.0)
   pos: Position;
 }
 
-/** The plan's money and time for `capital` held `days`: every figure the steps quote. */
+/** The plan's direct fees, carry, exploit risk, drop and verdict for `capital` held `days`. */
 export function economics(r: FarmInput, capital: number, days: number, maxDrawdown: number, dropShare: number = ASSUME.drop_share): Economics {
   const a = ASSUME;
   const checkins = Math.floor(days / a.checkin_days);
   const txs = 3 + (r.pos.active ? checkins : 0) + 2; // fund + approve + deposit, active check-ins, withdraw + claim
-  const gas = txs * r.gas + r.withdraw; // and one exchange withdrawal to its chain
+  const gas = txs * r.gas + r.withdraw;
   const spread = (capital * r.pos.spread_pct) / 100;
   const checkinFees = r.pos.active ? (capital * r.pos.checkin_fee_pct * checkins) / 100 : 0;
-  const idle = r.pos.yields ? 0 : (capital * a.idle_yield_pct * days) / 36500;
+  const fees = gas + spread + checkinFees;
+  const carry = r.pos.yields ? 0 : (capital * a.idle_yield_pct * days) / 36500;
   const risk = (capital * lossRatePct(r.age) * days) / 36500;
-  const fees = gas + spread + checkinFees + idle;
   const drop = (r.odds * r.value * dropShare * capital * days) / (r.tvl * a.drop_year_days);
-  const net = drop - fees - risk;
+  const netOfFees = drop - fees;
+  const net = drop - fees - carry - risk;
   const hours = a.setup_hours + checkins * (r.pos.active ? a.checkin_hours : a.look_hours) + a.exit_hours;
+  const perHourFees = netOfFees / hours;
   const perHour = net / hours;
-  const verdict = r.pos.drawdown_pct > maxDrawdown || net <= 0 ? 'SKIP' : net >= a.farm_net_usd && perHour >= a.farm_per_hour_usd ? 'FARM' : 'MARGINAL';
-  return { capital, days, checkins, txs, gas, spread, checkin_fees: checkinFees, idle, risk, fees, drop, net, hours, per_hour: perHour, verdict };
+  let verdict: Economics['verdict'];
+  let hurdle: string;
+  if (r.pos.drawdown_pct > maxDrawdown) {
+    verdict = 'SKIP';
+    hurdle = `drawdown ${r.pos.drawdown_pct}% exceeds ${maxDrawdown}% limit`;
+  } else if (netOfFees <= 0) {
+    verdict = 'SKIP';
+    hurdle = `fees exceed drop by ${usd(-netOfFees)}`;
+  } else if (net >= a.farm_net_usd && perHour >= a.farm_per_hour_usd) {
+    verdict = 'FARM';
+    hurdle = `clears fees, risk & ${usd(a.farm_per_hour_usd)}/h`;
+  } else {
+    verdict = 'MARGINAL';
+    const needNet = Math.max(a.farm_net_usd, a.farm_per_hour_usd * hours);
+    hurdle = net <= 0 ? `fails carry+risk by ${usd(-net)}` : `fails ${usd(a.farm_per_hour_usd)}/h by ${usd(needNet - net)}`;
+  }
+  return { capital, days, checkins, txs, gas, spread, checkin_fees: checkinFees, fees, carry, risk, drop, net_of_fees: netOfFees, net, hours, per_hour_fees: perHourFees, per_hour: perHour, verdict, hurdle };
 }
 
 /** The smallest capital on the ladder, up to the budget, at which the plan earns FARM, or null. */
-export function minViable(r: FarmInput, days: number, maxDrawdown: number, budget: number): number | null {
-  for (const c of ASSUME.ladder) if (c <= budget && economics(r, c, days, maxDrawdown).verdict === 'FARM') return c;
+export function minViable(r: FarmInput, days: number, maxDrawdown: number, budget: number, dropShare: number = ASSUME.drop_share): number | null {
+  for (const c of ASSUME.ladder) if (c <= budget && economics(r, c, days, maxDrawdown, dropShare).verdict === 'FARM') return c;
   return null;
 }
 
-/** The plan a reader runs: at its minimum viable capital, else at the whole budget. */
-export function planFor(r: FarmInput, days: number, maxDrawdown: number, budget: number): { viable: number | null; e: Economics } {
-  const viable = minViable(r, days, maxDrawdown, budget);
-  return { viable, e: economics(r, viable ?? budget, days, maxDrawdown) };
+/** The plan a reader runs: at its minimum viable capital for FARM, else at the whole budget. */
+export function planFor(r: FarmInput, days: number, maxDrawdown: number, budget: number, dropShare: number = ASSUME.drop_share): { viable: number | null; e: Economics } {
+  const viable = minViable(r, days, maxDrawdown, budget, dropShare);
+  return { viable, e: economics(r, viable ?? budget, days, maxDrawdown, dropShare) };
 }
 
 const usd = (n: number): string => {
@@ -161,37 +196,37 @@ export interface StepRow {
   time: string;
 }
 
-/** The plan as tagged, dated steps: what to do, what it costs, how long it takes; the last is the bill. */
-export function planSteps(slug: string, name: string, chain: string, r: FarmInput, e: Economics, viable: number | null): StepRow[] {
+/** Nine concrete, costed, timed steps; Step 9 is the full bill reconciling fees, carry, risk and net. */
+export function planSteps(slug: string, name: string, chain: string, r: FarmInput, e: Economics, viable: number | null, dropShare: number = ASSUME.drop_share): StepRow[] {
   const p = r.pos;
   const g = r.gas;
   const a = ASSUME;
   const asset = p.asset === 'the native asset' ? `${chain}'s native asset` : p.asset;
-  const tbill = (e.capital * a.idle_yield_pct * e.days) / 36500;
-  const breakEven = e.drop > 0 ? (a.drop_share * (e.fees + e.risk)) / e.drop : null;
+  const exitPct = Math.round(100 + r.exitDropPct);
+  const exitTvl = (r.tvl * exitPct) / 100;
+  const beAll = e.drop > 0 ? (dropShare * (e.fees + e.carry + e.risk)) / e.drop : null;
+  const spreadHalf = e.spread > 0 ? ` and ${usd(e.spread / 2)} swap spread` : '';
   return [
-    { tag: 'SETUP', when: 'Day 0', action: `Make a fresh wallet for ${chain} that holds only this farm; keep its seed offline.`, cost: '$0', time: '10 min' },
-    { tag: 'VERIFY', when: 'Day 0', action: `Reach ${name} from its DefiLlama page (defillama.com/protocol/${slug}) and match the app's address and contracts against its docs; never follow a link sent to you.`, cost: '$0', time: '5 min' },
-    { tag: 'FUND', when: 'Day 0', action: `Withdraw ${usd(e.capital)} of ${asset} plus a little gas to the wallet on ${chain}, straight from an exchange.`, cost: `${usd(r.withdraw + g)} (${usd(r.withdraw)} withdrawal to ${chain} and one ${usd(g)} transaction)`, time: '20 min' },
-    { tag: 'CORE', when: 'Day 0', action: `${p.verb}: ${usd(e.capital)}, in one deposit (${((100 * e.capital) / r.tvl).toFixed(4)}% of its ${money(r.tvl)} TVL).`, cost: `${usd(2 * g)} gas and ${usd(e.spread / 2)} entry spread`, time: '15 min' },
-    { tag: 'POINTS', when: 'Day 0', action: `Open ${name}'s own points or rewards page, link the wallet if it asks, and note the starting balance.`, cost: '$0', time: '10 min' },
+    { tag: 'SETUP', when: 'Day 0', action: `Create a fresh wallet on ${chain} (cheapest supported chain) dedicated to ${name}; keep the seed offline.`, cost: '$0', time: '10 min' },
+    { tag: 'VERIFY', when: 'Day 0', action: `Open ${name} from its DefiLlama page (defillama.com/protocol/${slug}) and verify the app URL and contracts against its docs.`, cost: '$0', time: '5 min' },
+    { tag: 'FUND', when: 'Day 0', action: `Withdraw ${usd(e.capital)} of ${asset} plus a small gas buffer to the ${chain} wallet straight from an exchange.`, cost: `${usd(r.withdraw + g)} (${usd(r.withdraw)} withdrawal + ${usd(g)} gas)`, time: '20 min' },
+    { tag: 'DEPOSIT', when: 'Day 0', action: `${p.verb}: ${usd(e.capital)} in one deposit (${((100 * e.capital) / r.tvl).toFixed(4)}% of ${money(r.tvl)} TVL), then check ${name}'s points page.`, cost: `${usd(2 * g)} gas${spreadHalf}`, time: '25 min' },
     {
       tag: 'CADENCE',
-      when: `Every ${a.checkin_days} days (${e.checkins}x)`,
-      action: `${p.checkin[0]!.toUpperCase()}${p.checkin.slice(1)}; check the points balance moved.`,
-      cost: p.active ? `${usd(e.checkins * g + e.checkin_fees)} in all (${usd(g)} gas each${e.checkin_fees > 0 ? ` and ${usd(e.checkin_fees / Math.max(1, e.checkins))} fee each` : ''})` : '$0 (no transaction)',
-      time: `${mins(e.checkins * (p.active ? a.checkin_hours : a.look_hours))} in all`,
+      when: `Every ${a.checkin_days}d (${e.checkins}x)`,
+      action: `${p.checkin[0]!.toUpperCase()}${p.checkin.slice(1)}; confirm points balance updates.`,
+      cost: p.active ? `${usd(e.checkins * g + e.checkin_fees)} (${usd(g)} gas${e.checkin_fees > 0 ? ` + ${usd(e.checkin_fees / Math.max(1, e.checkins))} fee` : ''} each)` : '$0 (read-only)',
+      time: `${mins(e.checkins * (p.active ? a.checkin_hours : a.look_hours))} total`,
     },
-    { tag: 'WATCH', when: 'At each check-in', action: `Exit rule: withdraw at once if ${name}'s TVL prints below ${money((r.tvl * a.exit_tvl_pct) / 100)} (${a.exit_tvl_pct}% of today's), if withdrawals pause, or if it reports an exploit.`, cost: `$0; the rule caps the ${p.drawdown_pct}% drawdown this position can see`, time: 'inside the check-ins' },
-    { tag: 'EXIT', when: `Day ${e.days}`, action: 'Withdraw the whole position and swap back to USDC; keep the wallet, since a drop goes to it.', cost: `${usd(g)} gas and ${usd(e.spread / 2)} exit spread`, time: '20 min' },
-    { tag: 'CLAIM', when: 'At launch', action: `If ${name} announces a token, claim only from the link in its own app or docs, and sell or hold by your own rule.`, cost: `${usd(g)} gas`, time: '10 min' },
-    { tag: 'RECORD', when: 'Throughout', action: 'Log every transaction (date, hash, asset, dollar value); a drop is income in many places on the day it lands.', cost: '$0', time: 'inside the steps above' },
+    { tag: 'EXIT RULE', when: 'At check-ins', action: `Withdraw immediately if ${name}'s TVL falls below ${money(exitTvl)} (snapshot 5th-percentile 7d drop, ${r.exitDropPct.toFixed(1)}%), withdrawals pause, or an exploit is reported.`, cost: `$0; caps ${p.drawdown_pct}% drawdown`, time: 'in check-ins' },
+    { tag: 'UNWIND', when: `Day ${e.days}`, action: `Withdraw the full ${usd(e.capital)} position back to USDC and keep the wallet active for any retroactive claim.`, cost: `${usd(g)} gas${spreadHalf}`, time: '20 min' },
+    { tag: 'CLAIM', when: 'At launch', action: `Claim only via ${name}'s official app/docs if a token launches, and log every hash, date and USD value for tax records.`, cost: `${usd(g)} gas`, time: '10 min' },
     {
       tag: 'BILL',
-      when: 'The bill',
-      action: `${usd(e.capital)} for ${e.days} days: expected drop ${usd(e.drop)} (odds ${(100 * r.odds).toFixed(0)}% x ${money(r.value)} x ${100 * a.drop_share}% to users x your share of a year's TVL), fees ${usd(e.fees)}, exploit risk ${usd(e.risk)}; net ${usd(e.net)}, ${usd(e.per_hour)} an hour: ${e.verdict}. The same money in a ${a.idle_yield_pct}% T-bill earns ${usd(tbill)}${p.yields ? ', which the position earns too' : ', charged above as idle yield'}.${breakEven !== null ? ` Fees and risk are covered above a ${(100 * breakEven).toFixed(1)}% drop share.` : ''}${viable !== null ? ` ${usd(viable)} is the least capital that reaches FARM.` : ` No capital up to ${usd(e.capital)} reaches FARM.`}`,
-      cost: `${usd(e.fees)} fees, ${usd(e.risk)} expected loss`,
-      time: `${mins(e.hours)} of your time`,
+      when: 'Summary',
+      action: `${usd(e.capital)} for ${e.days}d on ${chain}: modelled drop ${usd(e.drop)} (${(100 * r.odds).toFixed(0)}% odds x ${money(r.value)} x ${(100 * dropShare).toFixed(0)}% share) - direct fees ${usd(e.fees)} = ${usd(e.net_of_fees)} net of fees; less ${usd(e.carry)} idle carry & ${usd(e.risk)} exploit reserve = ${usd(e.net)} full net (${usd(e.per_hour)}/h): ${e.verdict} (${e.hurdle}).${beAll !== null ? ` Full break-even at ${(100 * beAll).toFixed(1)}% drop share.` : ''}${viable !== null ? ` Min FARM ticket: ${usd(viable)}.` : ''}`,
+      cost: `${usd(e.fees)} fees + ${usd(e.carry + e.risk)} carry/risk`,
+      time: `${mins(e.hours)} total`,
     },
   ];
 }

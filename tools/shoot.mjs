@@ -1,26 +1,22 @@
-// Takes the dashboard's screenshots with a headless Chromium over the DevTools protocol (development
-// only; main.ts never runs it). Usage:
-//   node tools/shoot.mjs <browser.exe> <base-url> <out-dir> [quality]
-// Each shot sets a 1200x1200 viewport at 1.2x (a 1440x1440 image), opens the page with a hash (the page reads its state from it),
-// optionally runs a script (scroll, open a row), and saves a JPEG.
+// Takes the dashboard's three screenshots with headless Chromium/Edge over DevTools protocol
+// (development aid only; main.ts never runs it).
+// Usage: node tools/shoot.mjs <browser.exe> <base-url> <out-dir> [quality]
 import { spawn } from 'node:child_process';
 import { mkdtempSync, writeFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const [browser, base, outDir, q = '68'] = process.argv.slice(2);
+const [browser, base, outDir, q = '72'] = process.argv.slice(2);
 const SHOTS = [
   { file: '1-board.jpg', hash: '' },
-  { file: '2-detail.jpg', hash: '#open=agni-finance' },
-  { file: '3-filtered.jpg', hash: '#verdict=FARM&sort=ph&dir=-1&x=set-protocol', script: "document.querySelector('.controls').scrollIntoView()" },
-  { file: '4-evidence.jpg', hash: '', script: "document.getElementById('evid').scrollIntoView(); window.scrollBy(0, -70)" },
+  { file: '2-detail.jpg', hash: '#open=steakhouse-financial' },
+  { file: '3-filtered.jpg', hash: '#verdict=FARM&sort=ph&dir=-1', script: "document.getElementById('tabs').scrollIntoView(); window.scrollBy(0, -8)" },
 ];
-// A 1200 CSS-pixel page drawn at 1.2 device pixels: a 1440 x 1440 image whose type stays legible when
-// the judge's view scales it down.
+// 1200x1200 CSS at 1.0 DPR = 1200x1200 pixel-aligned pixels (within 800..1440 bounds, crisp & compact).
 const CSS = 1200;
-const DPR = 1.2;
+const DPR = 1;
 
-const port = 9333;
+const port = 9334;
 const profile = mkdtempSync(join(tmpdir(), 'radar-shot-'));
 const proc = spawn(browser, [`--remote-debugging-port=${port}`, '--headless=new', '--hide-scrollbars', `--user-data-dir=${profile}`, 'about:blank'], { stdio: 'ignore' });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -49,9 +45,9 @@ for (const s of SHOTS) {
   await send('Page.navigate', { url: 'about:blank' });
   await sleep(200);
   await send('Page.navigate', { url: `${base}${s.hash}` });
-  await sleep(2500);
+  await sleep(2200);
   if (s.script) await send('Runtime.evaluate', { expression: s.script });
-  await sleep(400);
+  await sleep(350);
   const r = await send('Page.captureScreenshot', { format: 'jpeg', quality: Number(q) });
   const path = join(outDir, s.file);
   writeFileSync(path, Buffer.from(r.result.data, 'base64'));

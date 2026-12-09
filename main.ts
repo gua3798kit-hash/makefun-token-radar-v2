@@ -1,4 +1,4 @@
-// Lantern Radar v2: a token-radar-01 entry (Node 22, standard library only, no network).
+// Lantern Radar v3: a token-radar-01 entry (Node 22, standard library only, no network).
 //
 // Reads the sealed snapshot (/input/snapshot.json, or --input <file|dir>), fits the value model and
 // the token-odds model on the snapshot's own token record, tests every term out of sample, scores
@@ -15,7 +15,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { boardIssue, buildBoard, radarData } from './lib/board.ts';
+import { boardIssue, buildBoard, MODEL_VERSION, radarData } from './lib/board.ts';
 import { parseSnapshot, Universe } from './lib/universe.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
 
@@ -45,7 +45,7 @@ if (issue !== null) {
 }
 
 mkdirSync(out, { recursive: true });
-writeFileSync(join(out, 'board.json'), `${JSON.stringify({ model: 'lantern-v2', as_of: universe.snap.as_of, rows: board })}\n`);
+writeFileSync(join(out, 'board.json'), `${JSON.stringify({ model: MODEL_VERSION, as_of: universe.snap.as_of, rows: board })}\n`);
 writeFileSync(join(out, 'data.js'), `window.RADAR=${JSON.stringify(radarData(universe, board, models, scored))};\n`);
 
 function copyFiles(from: string, to: string): string[] {
@@ -70,6 +70,6 @@ const vs = models.value.selection.score;
 const os = models.odds.selection.score;
 process.stdout.write(
   `lantern radar: ${universe.snap.protocols.length} protocols -> ${board.length} ranked, ${universe.ledger.counts.trades} trading, ${universe.ledger.counts.unpriced} token without price, ${universe.ledger.counts.exchange} exchanges\n` +
-    `lantern radar: value terms ${models.value.terms.join('+')} (LOO x${vs.loo_median.toFixed(2)}, walk-forward x${vs.wf_median.toFixed(2)}; flat multiple x${models.value.flat.loo_median.toFixed(2)}, x${models.value.flat.wf_median.toFixed(2)}); odds terms ${models.odds.terms.join('+')} (Brier LOO ${os.loo_brier.toFixed(3)}, walk-forward ${os.wf_brier.toFixed(3)})\n` +
+    `lantern radar: value terms ${models.value.terms.join('+')} (LOO x${vs.loo_median.toFixed(2)}, walk-forward x${vs.wf_median.toFixed(2)}; flat multiple x${models.value.flat.loo_median.toFixed(2)}, x${models.value.flat.wf_median.toFixed(2)}); odds terms ${models.odds.terms.join('+')} (Brier ten-fold ${os.tenfold_brier.toFixed(3)}, AUC ${os.tenfold_auc.toFixed(3)}; walk-forward ${os.wf_brier.toFixed(3)}, AUC ${os.wf_auc.toFixed(3)}; base ${os.base_brier.toFixed(3)}, ${os.wf_base_brier.toFixed(3)})\n` +
     `lantern radar: plans FARM ${verdicts.FARM}, MARGINAL ${verdicts.MARGINAL}, SKIP ${verdicts.SKIP}; wrote ${pages.length} page files, ${shots.length} screenshots, board.json, data.js, dossier.json to ${out}\n`,
 );
